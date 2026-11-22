@@ -1,13 +1,15 @@
+
 from datetime import date
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from fastapi.testclient import TestClient
 
+from app.core.security import require_analytics_reader
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
@@ -42,9 +44,16 @@ def use_test_database():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    yield
-    app.dependency_overrides.clear()
-    engine.dispose()
+    app.dependency_overrides[require_analytics_reader] = lambda: {
+        "roles": ["Analytics.Reader"]
+    }
+
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(require_analytics_reader, None)
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
 
 
 def test_root_returns_api_message() -> None:
@@ -107,6 +116,7 @@ def test_usage_daily_returns_empty_list_when_no_data_exists() -> None:
 def test_usage_endpoints_aggregate_daily_records() -> None:
     db_generator = app.dependency_overrides[get_db]()
     db = next(db_generator)
+
     try:
         department = Department(name="Engineering")
         tool = Tool(name="M365 Copilot", vendor="Microsoft")
@@ -120,8 +130,10 @@ def test_usage_endpoints_aggregate_daily_records() -> None:
             display_name="User Two",
             email="user2@example.test",
         )
+
         db.add_all([department, tool, user_one, user_two])
         db.flush()
+
         db.add_all(
             [
                 UsageDaily(
@@ -146,6 +158,7 @@ def test_usage_endpoints_aggregate_daily_records() -> None:
                 ),
             ]
         )
+
         db.commit()
         tool_id = tool.id
         department_id = department.id
@@ -156,6 +169,7 @@ def test_usage_endpoints_aggregate_daily_records() -> None:
         "/api/v1/usage/daily",
         params={"start_date": "2025-12-01", "tool_id": tool_id},
     )
+
     assert daily_response.status_code == 200
     assert daily_response.json() == [
         {
@@ -173,6 +187,7 @@ def test_usage_endpoints_aggregate_daily_records() -> None:
         "/api/v1/usage/summary",
         params={"tool_id": tool_id, "department_id": department_id},
     )
+
     assert summary_response.status_code == 200
     assert summary_response.json() == {
         "start_date": None,
@@ -205,6 +220,7 @@ def test_recommendations_report_no_data_without_usage_or_inventory() -> None:
 def test_recommendations_identify_idle_and_low_use_licenses() -> None:
     db_generator = app.dependency_overrides[get_db]()
     db = next(db_generator)
+
     try:
         paid_tool = Tool(
             name="M365 Copilot",
@@ -221,6 +237,7 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
             vendor="Microsoft",
             product_category="teams_premium",
         )
+
         idle_user = User(
             aad_object_id="idle-user",
             display_name="Idle User",
@@ -241,6 +258,7 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
             display_name="Teams User",
             email="teams@example.test",
         )
+
         db.add_all(
             [
                 paid_tool,
@@ -253,6 +271,7 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
             ]
         )
         db.flush()
+
         db.add_all(
             [
                 License(
@@ -287,6 +306,7 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
                 ),
             ]
         )
+
         db.add_all(
             [
                 UsageDaily(
@@ -301,6 +321,7 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
                 for day in range(30)
             ]
         )
+
         db.add(
             MeetingDaily(
                 user_id=teams_user.id,
@@ -309,6 +330,7 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
                 meeting_count=1,
             )
         )
+
         db.commit()
     finally:
         db_generator.close()
@@ -320,10 +342,13 @@ def test_recommendations_identify_idle_and_low_use_licenses() -> None:
 
     assert response.status_code == 200
     report = response.json()
+
     assert report["data_available"] is True
+
     recommendations = {
         item["code"]: item for item in report["recommendations"]
     }
+
     assert recommendations["idle_licenses"]["affected_users"] == [
         "Idle User"
     ]

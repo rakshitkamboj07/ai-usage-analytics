@@ -12,6 +12,8 @@ from app.db.session import get_db
 from app.main import app
 from app.scripts import seed_demo_data as seed_demo_command
 from app.services.demo_data import seed_demo_data
+from app.core.security import require_analytics_reader
+
 
 
 @pytest.fixture
@@ -32,10 +34,17 @@ def dashboard_client():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client, test_session
-    app.dependency_overrides.clear()
-    engine.dispose()
+    app.dependency_overrides[require_analytics_reader] = lambda: {
+        "roles": ["Analytics.Reader"]
+    }
+
+    try:
+        with TestClient(app) as test_client:
+            yield test_client, test_session
+    finally:
+        app.dependency_overrides.pop(require_analytics_reader, None)
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
 
 
 def test_dashboard_overview_aggregates_demo_data(dashboard_client) -> None:

@@ -1,7 +1,5 @@
 from fastapi import APIRouter
 
-print("GRAPH ROUTER LOADED")
-
 router = APIRouter(
     prefix="/graph",
     tags=["graph"],
