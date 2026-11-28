@@ -1,0 +1,170 @@
+
+@import "tailwindcss";
+
+/* =========================================
+   AI Usage Pulse - Global Design System
+   ========================================= */
+
+:root {
+  font-family: "Inter", "Segoe UI", sans-serif;
+
+  /* Brand colors */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+
+  /* Sidebar colors */
+  --sidebar-background: #0d1522;
+  --sidebar-item-background: #19212e;
+  --sidebar-active-background: #24364e;
+  --sidebar-text: #f1f5f9;
+  --sidebar-muted-text: #9ca3af;
+  --sidebar-border: #293241;
+
+  /* Dashboard colors */
+  --dashboard-background: #f4f7fb;
+  --card-background: #ffffff;
+  --border-color: #e2e8f0;
+
+  /* Text colors */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  /* Status colors */
+  --color-success: #059669;
+  --color-warning: #f59e0b;
+  --color-danger: #dc2626;
+  --color-info: #0284c7;
+
+  /* Layout dimensions */
+  --sidebar-width: 256px;
+  --sidebar-collapsed-width: 64px;
+  --header-height: 64px;
+
+  /* Spacing */
+  --dashboard-padding: 24px;
+  --card-gap: 24px;
+  --card-radius: 12px;
+
+  --card-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.06),
+    0 2px 8px rgba(15, 23, 42, 0.04);
+
+  --transition-speed: 250ms;
+
+  color: var(--text-primary);
+  background-color: var(--dashboard-background);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Global reset */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Keyboard accessibility */
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+/* Scrollbar styling */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+/* Reusable dashboard card */
+
+.dashboard-card {
+  min-width: 0;
+  background: var(--card-background);
+  border: 1px solid var(--border-color);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 24px;
+}
+
+/* Responsive design */
+
+@media (max-width: 768px) {
+  :root {
+    --dashboard-padding: 16px;
+    --card-gap: 16px;
+    --header-height: 56px;
+  }
+
+  .dashboard-card {
+    padding: 16px;
+  }
+}
+
+/* Reduced motion accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
