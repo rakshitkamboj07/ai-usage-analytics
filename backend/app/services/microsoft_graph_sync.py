@@ -1,50 +1,111 @@
+
+import logging
+
+from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
-from datetime import datetime
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.integrations.microsoft_graph_client import MicrosoftGraphClient
-from app.models import (
-    CopilotUsagePeriod,
-    Department,
-    License,
-    LicenseInventory,
-    TeamsActivityPeriod,
-    Tool,
-    User,
+from app.core.config import settings
+
+from app.integrations.microsoft_graph_client import (
+    MicrosoftGraphClient,
 )
 
-_COPILOT_ACTIVITY_COLUMNS = {
-    "copilot_chat_work": "Copilot Chat (work) Last Activity Date",
-    "copilot_chat_web": "Copilot Chat (web) Last Activity Date",
-    "microsoft_365_copilot": "Microsoft 365 Copilot Last Activity Date",
-    "microsoft_teams_copilot": "Microsoft Teams Copilot Last Activity Date",
-    "word_copilot": "Word Copilot Last Activity Date",
-    "excel_copilot": "Excel Copilot Last Activity Date",
-    "powerpoint_copilot": "PowerPoint Copilot Last Activity Date",
-    "outlook_copilot": "Outlook Copilot Last Activity Date",
-    "onenote_copilot": "OneNote Copilot Last Activity Date",
-    "loop_copilot": "Loop Copilot Last Activity Date",
-    "edge_copilot": "Edge Last Activity Date",
-    "copilot_agent": "Copilot Agent Last Activity Date",
+from app.models import (
+    CopilotUsageAggregate,
+    Department,
+    DepartmentLicenseAggregate,
+    LicenseInventory,
+    Tool,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+_SUPPORTED_PERIODS = {
+    "D7": 7,
+    "D90": 90,
+    "D180": 180,
+}
+
+
+_MIN_GROUP_SIZE = settings.PRIVACY_MIN_GROUP_SIZE
+
+if _MIN_GROUP_SIZE < 10:
+    raise ValueError(
+        "Privacy minimum group size must be at least 10."
+    )
+
+
+_SKU_CATEGORY_MAP = {
+    "MICROSOFT_365_COPILOT": "paid_copilot",
+    "MICROSOFT_TEAMS_PREMIUM": "teams_premium",
+    "TEAMS_PREMIUM_(FOR_DEPARTMENTS)": "teams_premium",
+}
+
+
+_METRIC_COLUMNS = {
+    "prompts_all_apps":
+        "Prompts submitted for All Apps",
+    "prompts_chat_work":
+        "Prompts submitted for Copilot Chat (work)",
+    "prompts_chat_web":
+        "Prompts submitted for Copilot Chat (web)",
+    "total_active_days":
+        "Active Usage Days for All Apps",
+}
+
+
+_APP_ACTIVITY_COLUMNS = {
+    "copilot_chat":
+        "Copilot Chat Last Activity Date",
+    "copilot_chat_work":
+        "Copilot Chat Work Last Activity Date",
+    "copilot_chat_web":
+        "Copilot Chat Web Last Activity Date",
+    "microsoft_365_app":
+        "Microsoft 365 App Last Activity Date",
+    "microsoft_teams_copilot":
+        "Microsoft Teams Copilot Last Activity Date",
+    "word_copilot":
+        "Word Copilot Last Activity Date",
+    "excel_copilot":
+        "Excel Copilot Last Activity Date",
+    "powerpoint_copilot":
+        "PowerPoint Copilot Last Activity Date",
+    "outlook_copilot":
+        "Outlook Copilot Last Activity Date",
+    "onenote_copilot":
+        "OneNote Copilot Last Activity Date",
+    "loop_copilot":
+        "Loop Copilot Last Activity Date",
+    "edge_copilot":
+        "Edge Last Activity Date",
 }
 
 
 class GraphSyncError(ValueError):
-    pass
+    """Microsoft Graph synchronization validation failure."""
 
 
 @dataclass(frozen=True)
 class GraphSyncResult:
+
     period_code: str
     directory_users: int
     subscribed_skus: int
     copilot_usage_rows: int
     teams_activity_rows: int
+    organization_aggregates: int
+    department_aggregates: int
+    department_license_aggregates: int
+    unmatched_report_rows: int
 
 
 def sync_microsoft_graph(
@@ -52,524 +113,1147 @@ def sync_microsoft_graph(
     client: MicrosoftGraphClient,
     period_code: str = "D90",
 ) -> GraphSyncResult:
-    directory_users = client.get_users()
-    subscribed_skus = client.get_subscribed_skus()
-    copilot_rows = client.get_copilot_usage_report(period_code)
-    teams_rows = client.get_teams_user_activity_report(period_code)
 
-    _validate_unique(directory_users, "id", "directory users")
-    _validate_unique(subscribed_skus, "skuId", "subscribed SKUs")
-    _validate_unique(copilot_rows, "User Principal Name", "Copilot report")
-    _validate_unique(teams_rows, "User Id", "Teams report")
+    if period_code not in _SUPPORTED_PERIODS:
+
+        raise GraphSyncError(
+            "Unsupported Microsoft Graph report period."
+        )
+
+    logger.info(
+        "Retrieving Microsoft Graph data for %s.",
+        period_code,
+    )
+
+    directory_users = client.get_users()
+
+    subscribed_skus = client.get_subscribed_skus()
+
+    copilot_rows = client.get_copilot_usage_report(
+        period_code
+    )
+
+    _validate_unique(
+        directory_users,
+        "id",
+        "directory users",
+    )
+
+    _validate_unique(
+        directory_users,
+        "userPrincipalName",
+        "directory users",
+    )
+
+    _validate_unique(
+        subscribed_skus,
+        "skuId",
+        "subscribed SKUs",
+    )
+
+    _validate_unique(
+        copilot_rows,
+        "User Principal Name",
+        "Copilot report",
+    )
+
+    if not directory_users:
+
+        raise GraphSyncError(
+            "Directory response is empty."
+        )
+
+    if not subscribed_skus:
+
+        raise GraphSyncError(
+            "License inventory response is empty."
+        )
+
+    if not copilot_rows:
+
+        raise GraphSyncError(
+            "Copilot report is empty."
+        )
+
+    refresh_date = _validate_report(
+        copilot_rows,
+        period_code,
+    )
+
+    directory_by_upn = {
+        _required_string(
+            user,
+            "userPrincipalName",
+        ).casefold(): user
+        for user in directory_users
+    }
+
+    department_rows = defaultdict(list)
+
+    unmatched_report_rows = 0
+
+    unclassified_rows = 0
+
+    # Directory identifiers are used temporarily
+    # in memory for aggregate classification.
+    # Individual employee records are not persisted.
+
+    for row in copilot_rows:
+
+        upn = _required_string(
+            row,
+            "User Principal Name",
+        ).casefold()
+
+        user = directory_by_upn.get(upn)
+
+        if user is None:
+
+            unmatched_report_rows += 1
+
+            unclassified_rows += 1
+
+            continue
+
+        department = _department_name(
+            user.get("department")
+        )
+
+        if department is None:
+
+            unclassified_rows += 1
+
+            continue
+
+        department_rows[department].append(row)
+
+    snapshot_date = datetime.now(
+        timezone.utc
+    ).date()
+
+    organization_count = 0
+
+    department_count = 0
+
+    department_license_count = 0
+
+    # All aggregate database changes remain atomic.
+    # The synchronization coordinator controls the
+    # enclosing live commit or dry-run rollback.
 
     with db.begin():
-        users_by_id = _sync_users(db, directory_users)
-        tools_by_sku = _sync_skus(db, subscribed_skus)
-        _sync_license_assignments(
+
+        tools_by_sku = _sync_skus(
             db,
-            directory_users,
-            users_by_id,
-            tools_by_sku,
+            subscribed_skus,
+            snapshot_date,
         )
-        _sync_copilot_report(
-            db,
-            copilot_rows,
-            users_by_id,
-            period_code,
+
+        department_license_count = (
+            _sync_department_licenses(
+                db,
+                directory_users,
+                tools_by_sku,
+                snapshot_date,
+            )
         )
-        _sync_teams_report(
-            db,
-            teams_rows,
-            users_by_id,
-            period_code,
+
+        # Replace department aggregates for the same
+        # reporting window to prevent stale results.
+
+        db.execute(
+            delete(CopilotUsageAggregate).where(
+                CopilotUsageAggregate.scope
+                == "department",
+                CopilotUsageAggregate.period_code
+                == period_code,
+                CopilotUsageAggregate.report_refresh_date
+                == refresh_date,
+            )
         )
+
+        if len(copilot_rows) >= _MIN_GROUP_SIZE:
+
+            _save_copilot_aggregate(
+                db=db,
+                scope="organization",
+                scope_key="organization",
+                rows=copilot_rows,
+                period_code=period_code,
+                refresh_date=refresh_date,
+            )
+
+            organization_count = 1
+
+        else:
+
+            db.execute(
+                delete(CopilotUsageAggregate).where(
+                    CopilotUsageAggregate.scope
+                    == "organization",
+                    CopilotUsageAggregate.period_code
+                    == period_code,
+                    CopilotUsageAggregate.report_refresh_date
+                    == refresh_date,
+                )
+            )
+
+        eligible_groups = {
+            department: rows
+            for department, rows
+            in department_rows.items()
+            if len(rows) >= _MIN_GROUP_SIZE
+        }
+
+        suppressed_count = (
+            unclassified_rows
+            + sum(
+                len(rows)
+                for rows in department_rows.values()
+                if len(rows) < _MIN_GROUP_SIZE
+            )
+        )
+
+        # Complementary suppression prevents a small
+        # residual group from being directly inferred
+        # by subtraction from organization totals.
+
+        if 0 < suppressed_count < _MIN_GROUP_SIZE:
+
+            eligible_groups = {}
+
+            logger.warning(
+                "Department usage aggregates suppressed "
+                "to protect small residual groups."
+            )
+
+        for department, rows in eligible_groups.items():
+
+            department_record = _get_department(
+                db,
+                department,
+            )
+
+            _save_copilot_aggregate(
+                db=db,
+                scope="department",
+                scope_key=str(department_record.id),
+                rows=rows,
+                period_code=period_code,
+                refresh_date=refresh_date,
+            )
+
+            department_count += 1
+
+    logger.info(
+        "Microsoft Graph aggregate synchronization "
+        "completed."
+    )
 
     return GraphSyncResult(
         period_code=period_code,
         directory_users=len(directory_users),
         subscribed_skus=len(subscribed_skus),
         copilot_usage_rows=len(copilot_rows),
-        teams_activity_rows=len(teams_rows),
+        teams_activity_rows=0,
+        organization_aggregates=organization_count,
+        department_aggregates=department_count,
+        department_license_aggregates=(
+            department_license_count
+        ),
+        unmatched_report_rows=unmatched_report_rows,
     )
 
 
-def _validate_unique(
+def _validate_report(
     rows: list[dict[str, Any]],
-    key: str,
-    source_name: str,
-) -> None:
-    seen: set[str] = set()
+    period_code: str,
+) -> date:
+
+    expected_period = _SUPPORTED_PERIODS[
+        period_code
+    ]
+
+    refresh_dates = set()
+
     for row in rows:
-        value = row.get(key)
-        if not isinstance(value, str) or not value.strip():
+
+        refresh_date = _parse_date(
+            row.get("Report Refresh Date")
+        )
+
+        if refresh_date is None:
+
             raise GraphSyncError(
-                f"{source_name} row is missing required field {key!r}."
+                "Missing report refresh date."
             )
-        normalized = value.strip().casefold()
-        if normalized in seen:
+
+        refresh_dates.add(refresh_date)
+
+        report_period = _nonnegative_integer(
+            row.get("Report Period"),
+            "Report Period",
+        )
+
+        if report_period != expected_period:
+
             raise GraphSyncError(
-                f"{source_name} contains duplicate {key!r} value {value!r}."
+                "Unexpected Copilot report period."
             )
-        seen.add(normalized)
+
+        for column in _METRIC_COLUMNS.values():
+
+            _optional_integer(
+                row.get(column),
+                column,
+            )
+
+        active_days = _optional_integer(
+            row.get(
+                "Active Usage Days for All Apps"
+            ),
+            "Active Usage Days for All Apps",
+        )
+
+        if (
+            active_days is not None
+            and active_days > expected_period
+        ):
+
+            raise GraphSyncError(
+                "Active usage days exceed report period."
+            )
+
+        for column in _APP_ACTIVITY_COLUMNS.values():
+
+            _parse_date(
+                row.get(column)
+            )
+
+    if len(refresh_dates) != 1:
+
+        raise GraphSyncError(
+            "Copilot report contains inconsistent "
+            "refresh dates."
+        )
+
+    return next(iter(refresh_dates))
 
 
-def _sync_users(
+def _protect_related_metrics(
+    metrics: dict[str, int | None],
+    active_users: int | None,
+    app_active_users: dict[str, int | None],
+) -> tuple[
+    dict[str, int | None],
+    dict[str, int | None],
+]:
+
+    protected_metrics = dict(metrics)
+
+    protected_app_activity = dict(
+        app_active_users
+    )
+
+    minimum_group_size = max(
+        10,
+        settings.PRIVACY_MIN_GROUP_SIZE,
+    )
+
+    # Suppress activity metrics when the active
+    # population is unknown or below the threshold.
+
+    if (
+        active_users is None
+        or active_users < minimum_group_size
+    ):
+
+        return (
+            {
+                field: None
+                for field in protected_metrics
+            },
+            {
+                field: None
+                for field in protected_app_activity
+            },
+        )
+
+    # Preserve independent contributor and
+    # group-size suppression decisions.
+
+    return (
+        protected_metrics,
+        protected_app_activity,
+    )
+
+
+def _save_copilot_aggregate(
     db: Session,
-    graph_users: list[dict[str, Any]],
-) -> dict[str, User]:
-    users_by_id: dict[str, User] = {}
-    departments: dict[str, Department] = {}
+    scope: str,
+    scope_key: str,
+    rows: list[dict[str, Any]],
+    period_code: str,
+    refresh_date: date,
+) -> None:
 
-    for row in graph_users:
-        aad_object_id = _required_string(row, "id", "directory user")
-        user_principal_name = _required_string(
-            row,
-            "userPrincipalName",
-            "directory user",
+    metrics = {
+        field: _sum_metric(rows, column)
+        for field, column
+        in _METRIC_COLUMNS.items()
+    }
+
+    active_days = [
+        _optional_integer(
+            row.get(
+                "Active Usage Days for All Apps"
+            ),
+            "Active Usage Days for All Apps",
         )
-        display_name = (
-            _optional_string(row.get("displayName")) or user_principal_name
+        for row in rows
+    ]
+
+    active_users = (
+        None
+        if any(
+            value is None
+            for value in active_days
         )
-        department_name = _optional_string(row.get("department"))
-        job_title = _optional_string(row.get("jobTitle"))
-
-        user = db.scalar(
-            select(User).where(User.aad_object_id == aad_object_id)
+        else sum(
+            value > 0
+            for value in active_days
         )
-        if user is None:
-            user = db.scalar(
-                select(User).where(
-                    User.email.ilike(user_principal_name)
-                )
-            )
-        if user is None:
-            user = User(
-                aad_object_id=aad_object_id,
-                display_name=display_name,
-                email=user_principal_name,
-                department=department_name,
-                job_title=job_title,
-            )
-            db.add(user)
-        else:
-            user.aad_object_id = aad_object_id
-            user.display_name = display_name
-            user.email = user_principal_name
-            user.department = department_name
-            user.job_title = job_title
+    )
 
-        if department_name:
-            department = departments.get(department_name.casefold())
-            if department is None:
-                department = db.scalar(
-                    select(Department).where(
-                        Department.name.ilike(department_name)
-                    )
-                )
-                if department is None:
-                    department = Department(name=department_name)
-                    db.add(department)
-                departments[department_name.casefold()] = department
+    active_users = _protect_count(
+        active_users,
+        len(rows),
+    )
 
-        users_by_id[aad_object_id] = user
+    if (
+        active_users is None
+        or active_users < _MIN_GROUP_SIZE
+    ):
 
-    db.flush()
-    return users_by_id
+        metrics = {
+            field: None
+            for field in metrics
+        }
+
+    period_days = _SUPPORTED_PERIODS[
+        period_code
+    ]
+
+    window_start = refresh_date - timedelta(
+        days=period_days - 1
+    )
+
+    app_active_users = {}
+
+    for app_name, column in (
+        _APP_ACTIVITY_COLUMNS.items()
+    ):
+
+        if any(
+            column not in row
+            for row in rows
+        ):
+
+            app_active_users[app_name] = None
+
+            continue
+
+        activity_dates = [
+            _parse_date(row.get(column))
+            for row in rows
+        ]
+
+        # Blank activity dates are treated as
+        # unavailable rather than confirmed zero.
+
+        if any(
+            activity_date is None
+            for activity_date in activity_dates
+        ):
+
+            app_active_users[app_name] = None
+
+            continue
+
+        count = sum(
+            window_start
+            <= activity_date
+            <= refresh_date
+            for activity_date in activity_dates
+        )
+
+        app_active_users[app_name] = _protect_count(
+            count,
+            len(rows),
+        )
+
+    metrics, app_active_users = (
+        _protect_related_metrics(
+            metrics=metrics,
+            active_users=active_users,
+            app_active_users=app_active_users,
+        )
+    )
+
+    values = {
+        "scope": scope,
+        "scope_key": scope_key,
+        "period_code": period_code,
+        "report_refresh_date": refresh_date,
+        "reported_users": len(rows),
+        "active_users": active_users,
+        "app_active_users": app_active_users,
+        **metrics,
+    }
+
+    statement = insert(
+        CopilotUsageAggregate
+    ).values(**values)
+
+    statement = statement.on_conflict_do_update(
+        constraint="uq_copilot_aggregate_scope_period",
+        set_={
+            key: value
+            for key, value in values.items()
+            if key not in {
+                "scope",
+                "scope_key",
+                "period_code",
+                "report_refresh_date",
+            }
+        },
+    )
+
+    db.execute(statement)
 
 
 def _sync_skus(
     db: Session,
     graph_skus: list[dict[str, Any]],
+    snapshot_date: date,
 ) -> dict[str, Tool]:
-    tools_by_sku: dict[str, Tool] = {}
-    snapshot_date = date.today()
+
+    tools_by_sku = {}
 
     for row in graph_skus:
-        sku_id = _required_string(row, "skuId", "subscribed SKU")
-        sku_part_number = _required_string(
+
+        sku_id = _required_string(
+            row,
+            "skuId",
+        ).lower()
+
+        sku_name = _required_string(
             row,
             "skuPartNumber",
-            "subscribed SKU",
         )
-        category = _classify_sku(sku_part_number)
+
+        category = _SKU_CATEGORY_MAP.get(
+            sku_name.upper(),
+            "other",
+        )
+
+        # Persist only supported Copilot and
+        # Teams Premium license products.
+
+        if category == "other":
+
+            continue
 
         tool = db.scalar(
-            select(Tool).where(Tool.graph_sku_id == sku_id)
-        )
-        if tool is None:
-            tool = db.scalar(
-                select(Tool).where(Tool.name == sku_part_number)
+            select(Tool).where(
+                Tool.graph_sku_id == sku_id
             )
+        )
+
         if tool is None:
+
+            tool = db.scalar(
+                select(Tool).where(
+                    Tool.name == sku_name
+                )
+            )
+
+        if tool is None:
+
             tool = Tool(
-                name=sku_part_number,
+                name=sku_name,
                 vendor="Microsoft",
                 product_category=category,
                 graph_sku_id=sku_id,
             )
-            db.add(tool)
-        else:
-            if tool.graph_sku_id not in (None, sku_id):
-                raise GraphSyncError(
-                    f"Tool {tool.name!r} is already mapped to a different "
-                    "Microsoft SKU."
-                )
-            tool.graph_sku_id = sku_id
-            if tool.product_category == "other" and category != "other":
-                tool.product_category = category
 
-        prepaid_units = row.get("prepaidUnits")
-        if not isinstance(prepaid_units, dict):
+            db.add(tool)
+
+        else:
+
+            if tool.graph_sku_id not in (
+                None,
+                sku_id,
+            ):
+
+                raise GraphSyncError(
+                    "Conflicting Microsoft SKU mapping."
+                )
+
+            tool.graph_sku_id = sku_id
+
+            tool.product_category = category
+
+        prepaid_units = row.get(
+            "prepaidUnits"
+        )
+
+        if not isinstance(
+            prepaid_units,
+            dict,
+        ):
+
             raise GraphSyncError(
-                f"Subscribed SKU {sku_part_number!r} is missing prepaidUnits."
+                "Missing prepaid license units."
             )
+
         purchased_seats = _nonnegative_integer(
             prepaid_units.get("enabled"),
-            f"{sku_part_number}.prepaidUnits.enabled",
+            "prepaidUnits.enabled",
         )
+
         consumed_seats = _nonnegative_integer(
             row.get("consumedUnits"),
-            f"{sku_part_number}.consumedUnits",
+            "consumedUnits",
         )
 
         db.flush()
-        inventory = db.scalar(
-            select(LicenseInventory).where(
-                LicenseInventory.tool_id == tool.id,
-                LicenseInventory.snapshot_date == snapshot_date,
-            )
-        )
-        if inventory is None:
-            inventory = LicenseInventory(
-                tool_id=tool.id,
-                snapshot_date=snapshot_date,
-                purchased_seats=purchased_seats,
-                consumed_seats=consumed_seats,
-            )
-            db.add(inventory)
-        else:
-            inventory.purchased_seats = purchased_seats
-            inventory.consumed_seats = consumed_seats
-        tools_by_sku[sku_id.casefold()] = tool
 
-    db.flush()
+        statement = insert(
+            LicenseInventory
+        ).values(
+            tool_id=tool.id,
+            snapshot_date=snapshot_date,
+            purchased_seats=purchased_seats,
+            consumed_seats=consumed_seats,
+        )
+
+        statement = statement.on_conflict_do_update(
+            constraint=(
+                "uq_license_inventory_tool_snapshot_date"
+            ),
+            set_={
+                "purchased_seats": purchased_seats,
+                "consumed_seats": consumed_seats,
+            },
+        )
+
+        db.execute(statement)
+
+        tools_by_sku[sku_id] = tool
+
+    if not tools_by_sku:
+
+        raise GraphSyncError(
+            "No supported Copilot or Teams Premium "
+            "license SKUs were found."
+        )
+
     return tools_by_sku
 
 
-def _sync_license_assignments(
+def _sync_department_licenses(
     db: Session,
-    graph_users: list[dict[str, Any]],
-    users_by_id: dict[str, User],
+    directory_users: list[dict[str, Any]],
     tools_by_sku: dict[str, Tool],
-) -> None:
-    graph_licenses = db.scalars(
-        select(License).where(License.source == "microsoft_graph")
-    ).all()
-    for license_assignment in graph_licenses:
-        license_assignment.is_active = False
+    snapshot_date: date,
+) -> int:
 
-    for row in graph_users:
-        aad_object_id = _required_string(row, "id", "directory user")
-        user = users_by_id[aad_object_id]
-        assigned_licenses = row.get("assignedLicenses") or []
-        if not isinstance(assigned_licenses, list):
+    department_sizes = defaultdict(int)
+
+    assigned_counts = defaultdict(int)
+
+    organization_assigned = defaultdict(int)
+
+    for user in directory_users:
+
+        department = _department_name(
+            user.get("department")
+        )
+
+        if department is not None:
+
+            department_sizes[department] += 1
+
+        assignments = user.get(
+            "assignedLicenses"
+        )
+
+        if not isinstance(assignments, list):
+
             raise GraphSyncError(
-                f"User {aad_object_id!r} has an invalid assignedLicenses list."
+                "Invalid or missing license assignments."
             )
 
-        for assignment in assigned_licenses:
+        assigned_skus = set()
+
+        for assignment in assignments:
+
             if not isinstance(assignment, dict):
+
                 raise GraphSyncError(
-                    f"User {aad_object_id!r} has an invalid license entry."
-                )
-            sku_id = _required_string(assignment, "skuId", "assigned license")
-            tool = tools_by_sku.get(sku_id.casefold())
-            if tool is None:
-                raise GraphSyncError(
-                    f"Assigned SKU {sku_id!r} is missing from subscribedSkus."
+                    "Invalid license assignment record."
                 )
 
-            license_assignment = db.scalar(
-                select(License).where(
-                    License.user_id == user.id,
-                    License.tool_id == tool.id,
-                    License.source == "microsoft_graph",
-                )
+            assigned_skus.add(
+                _required_string(
+                    assignment,
+                    "skuId",
+                ).lower()
             )
-            if license_assignment is None:
-                db.add(
-                    License(
-                        user_id=user.id,
-                        tool_id=tool.id,
-                        license_type=tool.name,
-                        source="microsoft_graph",
-                        is_active=True,
-                    )
-                )
-            else:
-                license_assignment.is_active = True
-                license_assignment.license_type = tool.name
 
+        for sku_id in assigned_skus:
 
-def _sync_copilot_report(
-    db: Session,
-    report_rows: list[dict[str, Any]],
-    users_by_id: dict[str, User],
-    period_code: str,
-) -> None:
-    report_tool = _get_or_create_tool(
-        db,
-        name="Microsoft 365 Copilot",
-        product_category="paid_copilot",
+            if sku_id not in tools_by_sku:
+
+                continue
+
+            organization_assigned[sku_id] += 1
+
+            if department is not None:
+
+                assigned_counts[
+                    (department, sku_id)
+                ] += 1
+
+    tool_ids = [
+        tool.id
+        for tool in tools_by_sku.values()
+    ]
+
+    db.execute(
+        delete(DepartmentLicenseAggregate).where(
+            DepartmentLicenseAggregate.snapshot_date
+            == snapshot_date,
+            DepartmentLicenseAggregate.tool_id.in_(
+                tool_ids
+            ),
+        )
     )
-    db.flush()
-    users_by_email = {
-        user.email.casefold(): user for user in users_by_id.values()
-    }
 
-    for row in report_rows:
-        upn = _required_string(
-            row,
-            "User Principal Name",
-            "Copilot usage report",
-        )
-        user = users_by_email.get(upn.casefold())
-        if user is None:
-            raise GraphSyncError(
-                f"Copilot report user {upn!r} was not returned by the "
-                "directory query. Check report identity visibility."
+    saved_count = 0
+
+    for sku_id, tool in tools_by_sku.items():
+
+        eligible_groups = []
+
+        for department, total_users in (
+            department_sizes.items()
+        ):
+
+            if total_users < _MIN_GROUP_SIZE:
+
+                continue
+
+            assigned_seats = assigned_counts.get(
+                (department, sku_id),
+                0,
             )
 
-        report_refresh_date = _required_date(
-            row.get("Report Refresh Date"),
-            "Copilot report refresh date",
-        )
-        record = db.scalar(
-            select(CopilotUsagePeriod).where(
-                CopilotUsagePeriod.user_id == user.id,
-                CopilotUsagePeriod.period_code == period_code,
-                CopilotUsagePeriod.report_refresh_date
-                == report_refresh_date,
+            protected_count = _protect_count(
+                assigned_seats,
+                total_users,
             )
-        )
-        if record is None:
-            record = CopilotUsagePeriod(
-                user_id=user.id,
-                period_code=period_code,
-                report_refresh_date=report_refresh_date,
-                prompts_all_apps=0,
-                prompts_chat_work=0,
-                prompts_chat_web=0,
-                active_days=0,
+
+            if protected_count is None:
+
+                continue
+
+            eligible_groups.append(
+                (
+                    department,
+                    total_users,
+                    protected_count,
+                )
             )
-            db.add(record)
 
-        record.prompts_all_apps = _report_integer(
-            row,
-            "Prompts submitted for all apps",
+        published_assigned = sum(
+            assigned
+            for _, _, assigned
+            in eligible_groups
         )
-        record.prompts_chat_work = _report_integer(
-            row,
-            "Prompts submitted for Copilot Chat (work)",
+
+        published_population = sum(
+            population
+            for _, population, _
+            in eligible_groups
         )
-        record.prompts_chat_web = _report_integer(
-            row,
-            "Prompts submitted for Copilot Chat (web)",
+
+        residual_population = (
+            len(directory_users)
+            - published_population
         )
-        record.active_days = _report_integer(
-            row,
-            "Active Usage Days for all apps",
+
+        residual_assigned = (
+            organization_assigned[sku_id]
+            - published_assigned
         )
-        record.last_activity_date = _optional_date(
-            row.get("Last Activity Date"),
-            "Copilot last activity date",
+
+        residual_unassigned = (
+            residual_population
+            - residual_assigned
         )
-        record.app_last_activity = {
-            key: _optional_date(
-                row.get(column),
-                f"Copilot surface activity {column}",
-            ).isoformat()
-            if _optional_date(
-                row.get(column),
-                f"Copilot surface activity {column}",
+
+        if (
+            0 < residual_population < _MIN_GROUP_SIZE
+            or
+            0 < residual_assigned < _MIN_GROUP_SIZE
+            or
+            0 < residual_unassigned < _MIN_GROUP_SIZE
+        ):
+
+            logger.info(
+                "Department license aggregates suppressed "
+                "to protect residual groups."
             )
-            else None
-            for key, column in _COPILOT_ACTIVITY_COLUMNS.items()
-        }
+
+            continue
+
+        for (
+            department,
+            total_users,
+            protected_count,
+        ) in eligible_groups:
+
+            department_record = _get_department(
+                db,
+                department,
+            )
+
+            statement = insert(
+                DepartmentLicenseAggregate
+            ).values(
+                department_id=department_record.id,
+                tool_id=tool.id,
+                snapshot_date=snapshot_date,
+                assigned_seats=protected_count,
+                directory_users=total_users,
+            )
+
+            statement = statement.on_conflict_do_update(
+                constraint=(
+                    "uq_department_license_aggregate"
+                ),
+                set_={
+                    "assigned_seats": protected_count,
+                    "directory_users": total_users,
+                },
+            )
+
+            db.execute(statement)
+
+            saved_count += 1
+
+    return saved_count
 
 
-def _sync_teams_report(
+def _get_department(
     db: Session,
-    report_rows: list[dict[str, Any]],
-    users_by_id: dict[str, User],
-    period_code: str,
-) -> None:
-    teams_tool = _get_or_create_tool(
-        db,
-        name="Microsoft Teams Activity",
-        product_category="other",
+    department_name: str,
+) -> Department:
+
+    department = db.scalar(
+        select(Department).where(
+            func.lower(Department.name)
+            == department_name.lower()
+        )
     )
-    db.flush()
-    users_by_upn = {
-        user.email.casefold(): user for user in users_by_id.values()
-    }
 
-    for row in report_rows:
-        aad_object_id = _required_string(
-            row,
-            "User Id",
-            "Teams user activity report",
+    if department is None:
+
+        department = Department(
+            name=department_name
         )
-        user = users_by_id.get(aad_object_id)
-        if user is None:
-            upn = _optional_string(row.get("User Principal Name"))
-            user = users_by_upn.get(upn.casefold()) if upn else None
-        if user is None:
+
+        db.add(department)
+
+        db.flush()
+
+    return department
+
+
+def _department_name(
+    value: Any,
+) -> str | None:
+
+    if not isinstance(value, str):
+
+        return None
+
+    normalized = " ".join(
+        value.split()
+    ).lower()
+
+    return normalized or None
+
+
+def _protect_count(
+    count: int | None,
+    population: int,
+) -> int | None:
+
+    if count is None:
+
+        return None
+
+    if count < 0 or count > population:
+
+        raise GraphSyncError(
+            "Aggregate count is outside population bounds."
+        )
+
+    if 0 < count < _MIN_GROUP_SIZE:
+
+        return None
+
+    if 0 < population - count < _MIN_GROUP_SIZE:
+
+        return None
+
+    return count
+
+
+def _sum_metric(
+    rows: list[dict[str, Any]],
+    column: str,
+) -> int | None:
+
+    minimum_group_size = max(
+        10,
+        settings.PRIVACY_MIN_GROUP_SIZE,
+    )
+
+    if len(rows) < minimum_group_size:
+
+        return None
+
+    values = [
+        _optional_integer(
+            row.get(column),
+            column,
+        )
+        for row in rows
+    ]
+
+    if any(
+        value is None
+        for value in values
+    ):
+
+        return None
+
+    positive_values = [
+        value
+        for value in values
+        if value is not None and value > 0
+    ]
+
+    contributors = len(
+        positive_values
+    )
+
+    if contributors == 0:
+
+        return 0
+
+    if contributors < minimum_group_size:
+
+        return None
+
+    total = sum(
+        positive_values
+    )
+
+    largest_contributions = sorted(
+        positive_values,
+        reverse=True,
+    )[:2]
+
+    largest_contributor = (
+        largest_contributions[0]
+    )
+
+    top_two_contributors = sum(
+        largest_contributions
+    )
+
+    # Prevent a single contributor from dominating
+    # an otherwise sufficiently large aggregate.
+
+    if (
+        largest_contributor * 100
+        >
+        total
+        * settings.PRIVACY_MAX_SINGLE_CONTRIBUTOR_PERCENT
+    ):
+
+        return None
+
+    # Preserve the existing top-two contributor
+    # dominance protection.
+
+    if (
+        top_two_contributors * 100
+        >
+        total
+        * settings.PRIVACY_MAX_TOP_TWO_CONTRIBUTORS_PERCENT
+    ):
+
+        return None
+
+    return total
+
+
+def _validate_unique(
+    rows: list[dict[str, Any]],
+    key: str,
+    source: str,
+) -> None:
+
+    if not isinstance(rows, list):
+
+        raise GraphSyncError(
+            f"Invalid collection from {source}."
+        )
+
+    seen = set()
+
+    for row in rows:
+
+        if not isinstance(row, dict):
+
             raise GraphSyncError(
-                f"Teams report user {aad_object_id!r} was not returned by "
-                "the directory query."
+                f"Invalid record from {source}."
             )
 
-        report_refresh_date = _required_date(
-            row.get("Report Refresh Date"),
-            "Teams report refresh date",
-        )
-        record = db.scalar(
-            select(TeamsActivityPeriod).where(
-                TeamsActivityPeriod.user_id == user.id,
-                TeamsActivityPeriod.period_code == period_code,
-                TeamsActivityPeriod.report_refresh_date
-                == report_refresh_date,
+        value = _required_string(
+            row,
+            key,
+        ).casefold()
+
+        if value in seen:
+
+            raise GraphSyncError(
+                f"Duplicate {key} in {source}."
             )
-        )
-        if record is None:
-            record = TeamsActivityPeriod(
-                user_id=user.id,
-                tool_id=teams_tool.id,
-                period_code=period_code,
-                report_refresh_date=report_refresh_date,
-                meeting_count=0,
-                meetings_organized=0,
-                meetings_attended=0,
-                call_count=0,
-                team_chat_messages=0,
-                private_chat_messages=0,
-            )
-            db.add(record)
 
-        record.last_activity_date = _optional_date(
-            row.get("Last Activity Date"),
-            "Teams last activity date",
-        )
-        record.meeting_count = _report_integer(row, "Meeting Count")
-        record.meetings_organized = _report_integer(
-            row,
-            "Meetings Organized Count",
-        )
-        record.meetings_attended = _report_integer(
-            row,
-            "Meetings Attended Count",
-        )
-        record.call_count = _report_integer(row, "Call Count")
-        record.team_chat_messages = _report_integer(
-            row,
-            "Team Chat Message Count",
-        )
-        record.private_chat_messages = _report_integer(
-            row,
-            "Private Chat Message Count",
-        )
-
-
-def _get_or_create_tool(
-    db: Session,
-    name: str,
-    product_category: str,
-) -> Tool:
-    tool = db.scalar(select(Tool).where(Tool.name == name))
-    if tool is None:
-        tool = Tool(
-            name=name,
-            vendor="Microsoft",
-            product_category=product_category,
-        )
-        db.add(tool)
-    elif tool.product_category == "other":
-        tool.product_category = product_category
-    return tool
-
-
-def _classify_sku(sku_part_number: str) -> str:
-    normalized = sku_part_number.casefold().replace(" ", "_")
-    if "teams_premium" in normalized:
-        return "teams_premium"
-    if "copilot" in normalized:
-        return "paid_copilot"
-    return "other"
+        seen.add(value)
 
 
 def _required_string(
     row: dict[str, Any],
     field: str,
-    source_name: str,
 ) -> str:
+
     value = row.get(field)
-    if not isinstance(value, str) or not value.strip():
+
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+    ):
+
         raise GraphSyncError(
-            f"{source_name} row is missing required field {field!r}."
+            f"Missing required field: {field}."
         )
+
     return value.strip()
 
 
-def _optional_string(value: Any) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    return value.strip()
+def _nonnegative_integer(
+    value: Any,
+    field: str,
+) -> int:
 
+    if isinstance(value, bool):
 
-def _nonnegative_integer(value: Any, field: str) -> int:
+        raise GraphSyncError(
+            f"Invalid integer for {field}."
+        )
+
     try:
-        result = int(str(value).replace(",", "").strip())
-    except (TypeError, ValueError) as error:
-        raise GraphSyncError(
-            f"Microsoft Graph returned an invalid integer for {field}."
-        ) from error
-    if result < 0:
-        raise GraphSyncError(
-            f"Microsoft Graph returned a negative value for {field}."
+
+        result = int(
+            str(value).replace(",", "").strip()
         )
+
+    except (TypeError, ValueError):
+
+        raise GraphSyncError(
+            f"Invalid integer for {field}."
+        ) from None
+
+    if result < 0:
+
+        raise GraphSyncError(
+            f"Negative value for {field}."
+        )
+
     return result
 
 
-def _report_integer(row: dict[str, Any], field: str) -> int:
-    value = row.get(field)
-    if value is None or not str(value).strip():
-        return 0
-    return _nonnegative_integer(value, field)
+def _optional_integer(
+    value: Any,
+    field: str,
+) -> int | None:
 
+    if value is None:
 
-def _required_date(value: Any, field: str) -> date:
-    parsed = _optional_date(value, field)
-    if parsed is None:
-        raise GraphSyncError(
-            f"Microsoft Graph report is missing {field}."
-        )
-    return parsed
-
-
-def _optional_date(value: Any, field: str) -> date | None:
-    if value is None or not str(value).strip():
         return None
+
+    if (
+        isinstance(value, str)
+        and not value.strip()
+    ):
+
+        return None
+
+    return _nonnegative_integer(
+        value,
+        field,
+    )
+
+
+def _parse_date(
+    value: Any,
+) -> date | None:
+
+    if value is None:
+
+        return None
+
     normalized = str(value).strip()
-    for date_format in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y"):
+
+    if not normalized:
+
+        return None
+
+    for date_format in (
+        "%Y-%m-%d",
+        "%m/%d/%Y",
+        "%m/%d/%y",
+    ):
+
         try:
-            return datetime.strptime(normalized, date_format).date()
+
+            return datetime.strptime(
+                normalized,
+                date_format,
+            ).date()
+
         except ValueError:
+
             continue
-    try:
-        return date.fromisoformat(normalized[:10])
-    except ValueError as error:
-        raise GraphSyncError(
-            f"Microsoft Graph returned an invalid date for {field}: "
-            f"{normalized!r}."
-        ) from error
+
+    raise GraphSyncError(
+        "Invalid Microsoft Graph report date."
+    )

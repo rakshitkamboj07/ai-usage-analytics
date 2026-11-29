@@ -1,363 +1,574 @@
 
-from datetime import date
-from datetime import timedelta
-from decimal import Decimal
+from datetime import datetime, timedelta, timezone
 
 import pytest
+
 from fastapi.testclient import TestClient
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import settings
 from app.core.security import require_analytics_reader
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+
 from app.models import (
+    CopilotUsageAggregate,
     Department,
-    License,
-    LicenseInventory,
-    MeetingDaily,
-    Tool,
-    UsageDaily,
-    User,
 )
+
 
 client = TestClient(app)
 
 
+# ============================================================
+# TEST DATABASE FIXTURE
+# ============================================================
+
 @pytest.fixture(autouse=True)
-def use_test_database():
+def use_test_database(monkeypatch):
+
+    # Approval applies only to synthetic test data.
+    # Production configuration remains unchanged.
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        True,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_MIN_GROUP_SIZE",
+        10,
+    )
+
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
+        hide_parameters=True,
     )
+
     Base.metadata.create_all(bind=engine)
-    test_session = sessionmaker(bind=engine)
+
+    test_session = sessionmaker(
+        bind=engine,
+        expire_on_commit=False,
+    )
+
+    previous_overrides = app.dependency_overrides.copy()
 
     def override_get_db():
+
         db = test_session()
+
         try:
             yield db
         finally:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[require_analytics_reader] = lambda: {
+
+    app.dependency_overrides[
+        require_analytics_reader
+    ] = lambda: {
         "roles": ["Analytics.Reader"]
     }
 
     try:
         yield
+
     finally:
-        app.dependency_overrides.pop(require_analytics_reader, None)
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.clear()
+
+        app.dependency_overrides.update(
+            previous_overrides
+        )
+
         engine.dispose()
 
 
+@pytest.fixture
+def usage_db(monkeypatch):
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_MIN_GROUP_SIZE",
+        10,
+    )
+
+    generator = app.dependency_overrides[get_db]()
+
+    try:
+        yield next(generator)
+
+    finally:
+        generator.close()
+
+
+# ============================================================
+# GENERAL API TESTS
+# ============================================================
+
 def test_root_returns_api_message() -> None:
+
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.json() == {"message": "AI Usage Analytics API Running"}
+
+    assert response.json() == {
+        "message": "AI Usage Analytics API Running"
+    }
 
 
 def test_legacy_health_endpoint_remains_available() -> None:
+
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy"}
+
+    assert response.json() == {
+        "status": "healthy"
+    }
 
 
 def test_versioned_health_endpoint_is_available() -> None:
+
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy"}
+
+    assert response.json() == {
+        "status": "healthy"
+    }
 
 
 def test_swagger_docs_remain_available() -> None:
+
     response = client.get("/docs")
 
     assert response.status_code == 200
+
     assert "swagger-ui" in response.text
 
 
 def test_usage_endpoints_are_documented() -> None:
-    openapi = client.get("/openapi.json").json()
+
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+
+    openapi = response.json()
 
     assert "/api/v1/usage/daily" in openapi["paths"]
+
     assert "/api/v1/usage/summary" in openapi["paths"]
+
     assert "/api/v1/recommendations" in openapi["paths"]
-    assert "UsageDailyRecord" in openapi["components"]["schemas"]
-    assert "UsageSummary" in openapi["components"]["schemas"]
+
+    assert (
+        "UsageDailyRecord"
+        in openapi["components"]["schemas"]
+    )
+
+    assert (
+        "UsageSummary"
+        in openapi["components"]["schemas"]
+    )
+
+    assert (
+        openapi["paths"]["/api/v1/usage/daily"]["get"][
+            "deprecated"
+        ]
+        is True
+    )
 
 
-def test_usage_filters_reject_reversed_date_range() -> None:
+# ============================================================
+# USAGE TEST DATA HELPERS
+# ============================================================
+
+def create_usage_aggregate(
+    db,
+    scope="organization",
+    scope_key="organization",
+    reported_users=40,
+    active_users=40,
+    prompts=1800,
+    refresh_date=None,
+):
+
+    aggregate = CopilotUsageAggregate(
+        scope=scope,
+        scope_key=scope_key,
+        period_code="D90",
+        report_refresh_date=(
+            refresh_date
+            or datetime.now(timezone.utc).date()
+        ),
+        reported_users=reported_users,
+        active_users=active_users,
+        prompts_all_apps=prompts,
+        prompts_chat_work=None,
+        prompts_chat_web=None,
+        total_active_days=None,
+        app_active_users={},
+    )
+
+    db.add(aggregate)
+
+    return aggregate
+
+
+def seed_usage_department(
+    db,
+    reported_users=20,
+    active_users=20,
+    prompts=900,
+    refresh_date=None,
+):
+
+    department = Department(
+        name="Engineering"
+    )
+
+    db.add(department)
+
+    db.flush()
+
+    department_id = department.id
+
+    create_usage_aggregate(db)
+
+    create_usage_aggregate(
+        db,
+        scope="department",
+        scope_key=str(department_id),
+        reported_users=reported_users,
+        active_users=active_users,
+        prompts=prompts,
+        refresh_date=refresh_date,
+    )
+
+    db.commit()
+
+    return department_id
+
+
+# ============================================================
+# AGGREGATE USAGE API TESTS
+# ============================================================
+
+def test_usage_summary_empty_database():
+
     response = client.get(
-        "/api/v1/usage/daily",
-        params={"start_date": "2026-01-02", "end_date": "2026-01-01"},
+        "/api/v1/usage/summary"
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["data_available"] is False
+
+    assert report["period_code"] == "D90"
+
+    for field in (
+        "reported_users",
+        "active_users",
+        "request_count",
+        "input_tokens",
+        "output_tokens",
+        "cost",
+    ):
+
+        assert report[field] is None
+
+
+def test_usage_summary_organization(usage_db):
+
+    create_usage_aggregate(usage_db)
+
+    usage_db.commit()
+
+    response = client.get(
+        "/api/v1/usage/summary"
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["data_available"] is True
+
+    assert report["scope"] == "organization"
+
+    assert report["period_code"] == "D90"
+
+    assert report["reported_users"] == 40
+
+    assert report["active_users"] == 40
+
+    assert report["request_count"] == 1800
+
+    for field in (
+        "input_tokens",
+        "output_tokens",
+        "cost",
+    ):
+
+        assert report[field] is None
+
+
+def test_usage_summary_selects_latest_report(usage_db):
+
+    today = datetime.now(timezone.utc).date()
+
+    create_usage_aggregate(
+        usage_db,
+        prompts=1000,
+        refresh_date=today - timedelta(days=1),
+    )
+
+    create_usage_aggregate(
+        usage_db,
+        prompts=1800,
+        refresh_date=today,
+    )
+
+    usage_db.commit()
+
+    response = client.get(
+        "/api/v1/usage/summary"
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["request_count"] == 1800
+
+    assert (
+        report["report_refresh_date"]
+        == today.isoformat()
+    )
+
+
+def test_usage_summary_department(usage_db):
+
+    department_id = seed_usage_department(
+        usage_db
+    )
+
+    response = client.get(
+        "/api/v1/usage/summary",
+        params={
+            "department_id": department_id
+        },
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["data_available"] is True
+
+    assert report["scope"] == "department"
+
+    assert report["department_id"] == department_id
+
+    assert report["reported_users"] == 20
+
+    assert report["active_users"] == 20
+
+    assert report["request_count"] == 900
+
+
+def test_usage_summary_excludes_small_departments(
+    usage_db,
+):
+
+    department_id = seed_usage_department(
+        usage_db,
+        reported_users=5,
+        active_users=None,
+        prompts=None,
+    )
+
+    response = client.get(
+        "/api/v1/usage/summary",
+        params={
+            "department_id": department_id
+        },
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["data_available"] is False
+
+    for field in (
+        "reported_users",
+        "active_users",
+        "request_count",
+    ):
+
+        assert report[field] is None
+
+
+def test_usage_summary_preserves_suppressed_metrics(
+    usage_db,
+):
+
+    create_usage_aggregate(
+        usage_db,
+        active_users=None,
+        prompts=None,
+    )
+
+    usage_db.commit()
+
+    response = client.get(
+        "/api/v1/usage/summary"
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["data_available"] is True
+
+    assert report["reported_users"] == 40
+
+    assert report["active_users"] is None
+
+    assert report["request_count"] is None
+
+
+def test_usage_summary_does_not_return_stale_department_data(
+    usage_db,
+):
+
+    yesterday = (
+        datetime.now(timezone.utc).date()
+        - timedelta(days=1)
+    )
+
+    department_id = seed_usage_department(
+        usage_db,
+        refresh_date=yesterday,
+    )
+
+    response = client.get(
+        "/api/v1/usage/summary",
+        params={
+            "department_id": department_id
+        },
+    )
+
+    assert response.status_code == 200
+
+    report = response.json()
+
+    assert report["data_available"] is False
+
+    assert report["request_count"] is None
+
+
+# ============================================================
+# DAILY USAGE AVAILABILITY
+# ============================================================
+
+def test_usage_daily_is_unavailable():
+
+    response = client.get(
+        "/api/v1/usage/daily"
+    )
+
+    assert response.status_code == 501
+
+    assert (
+        "not available"
+        in response.json()["detail"]
+    )
+
+
+# ============================================================
+# USAGE FILTER VALIDATION
+# ============================================================
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/daily",
+        "/summary",
+    ],
+)
+@pytest.mark.parametrize(
+    "params",
+    [
+        {
+            "start_date": "2026-01-01"
+        },
+        {
+            "end_date": "2026-01-31"
+        },
+        {
+            "start_date": "2026-01-02",
+            "end_date": "2026-01-01",
+        },
+        {
+            "tool_id": 1
+        },
+        {
+            "tool_id": 0
+        },
+        {
+            "department_id": 0
+        },
+        {
+            "department_id": -1
+        },
+    ],
+)
+def test_usage_rejects_unsupported_or_invalid_filters(
+    endpoint,
+    params,
+):
+
+    response = client.get(
+        f"/api/v1/usage{endpoint}",
+        params=params,
     )
 
     assert response.status_code == 422
 
 
-def test_usage_daily_returns_empty_list_when_no_data_exists() -> None:
-    response = client.get(
-        "/api/v1/usage/daily",
-        params={"start_date": "2026-01-01"},
+# ============================================================
+# USAGE AUTHENTICATION TESTS
+# ============================================================
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/daily",
+        "/summary",
+    ],
+)
+def test_usage_requires_authentication(endpoint):
+
+    app.dependency_overrides.pop(
+        require_analytics_reader,
+        None,
     )
-
-    assert response.status_code == 200
-    assert response.json() == []
-
-
-def test_usage_endpoints_aggregate_daily_records() -> None:
-    db_generator = app.dependency_overrides[get_db]()
-    db = next(db_generator)
-
-    try:
-        department = Department(name="Engineering")
-        tool = Tool(name="M365 Copilot", vendor="Microsoft")
-        user_one = User(
-            aad_object_id="user-1",
-            display_name="User One",
-            email="user1@example.test",
-        )
-        user_two = User(
-            aad_object_id="user-2",
-            display_name="User Two",
-            email="user2@example.test",
-        )
-
-        db.add_all([department, tool, user_one, user_two])
-        db.flush()
-
-        db.add_all(
-            [
-                UsageDaily(
-                    user_id=user_one.id,
-                    tool_id=tool.id,
-                    department_id=department.id,
-                    usage_date=date(2025, 12, 1),
-                    request_count=3,
-                    input_tokens=100,
-                    output_tokens=200,
-                    cost=Decimal("1.250000"),
-                ),
-                UsageDaily(
-                    user_id=user_two.id,
-                    tool_id=tool.id,
-                    department_id=department.id,
-                    usage_date=date(2025, 12, 1),
-                    request_count=4,
-                    input_tokens=150,
-                    output_tokens=250,
-                    cost=Decimal("2.500000"),
-                ),
-            ]
-        )
-
-        db.commit()
-        tool_id = tool.id
-        department_id = department.id
-    finally:
-        db_generator.close()
-
-    daily_response = client.get(
-        "/api/v1/usage/daily",
-        params={"start_date": "2025-12-01", "tool_id": tool_id},
-    )
-
-    assert daily_response.status_code == 200
-    assert daily_response.json() == [
-        {
-            "usage_date": "2025-12-01",
-            "tool_id": tool_id,
-            "department_id": department_id,
-            "request_count": 7,
-            "input_tokens": 250,
-            "output_tokens": 450,
-            "cost": "3.750000",
-        }
-    ]
-
-    summary_response = client.get(
-        "/api/v1/usage/summary",
-        params={"tool_id": tool_id, "department_id": department_id},
-    )
-
-    assert summary_response.status_code == 200
-    assert summary_response.json() == {
-        "start_date": None,
-        "end_date": None,
-        "tool_id": tool_id,
-        "department_id": department_id,
-        "request_count": 7,
-        "input_tokens": 250,
-        "output_tokens": 450,
-        "cost": "3.750000",
-    }
-
-
-def test_recommendations_report_no_data_without_usage_or_inventory() -> None:
-    response = client.get("/api/v1/recommendations")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "start_date": None,
-        "end_date": None,
-        "data_available": False,
-        "recommendations": [],
-        "source_limitations": [
-            "Microsoft Graph does not provide the unlicensed Copilot Chat usage report.",
-            "Microsoft Graph does not provide Teams Premium feature-level usage.",
-        ],
-    }
-
-
-def test_recommendations_identify_idle_and_low_use_licenses() -> None:
-    db_generator = app.dependency_overrides[get_db]()
-    db = next(db_generator)
-
-    try:
-        paid_tool = Tool(
-            name="M365 Copilot",
-            vendor="Microsoft",
-            product_category="paid_copilot",
-        )
-        free_tool = Tool(
-            name="Copilot Chat",
-            vendor="Microsoft",
-            product_category="free_chat",
-        )
-        teams_tool = Tool(
-            name="Teams Premium",
-            vendor="Microsoft",
-            product_category="teams_premium",
-        )
-
-        idle_user = User(
-            aad_object_id="idle-user",
-            display_name="Idle User",
-            email="idle@example.test",
-        )
-        low_use_user = User(
-            aad_object_id="low-use-user",
-            display_name="Low Use User",
-            email="low-use@example.test",
-        )
-        active_free_user = User(
-            aad_object_id="active-free-user",
-            display_name="Active Free User",
-            email="active-free@example.test",
-        )
-        teams_user = User(
-            aad_object_id="teams-user",
-            display_name="Teams User",
-            email="teams@example.test",
-        )
-
-        db.add_all(
-            [
-                paid_tool,
-                free_tool,
-                teams_tool,
-                idle_user,
-                low_use_user,
-                active_free_user,
-                teams_user,
-            ]
-        )
-        db.flush()
-
-        db.add_all(
-            [
-                License(
-                    user_id=idle_user.id,
-                    tool_id=paid_tool.id,
-                    license_type="M365 Copilot",
-                ),
-                License(
-                    user_id=low_use_user.id,
-                    tool_id=paid_tool.id,
-                    license_type="M365 Copilot",
-                ),
-                License(
-                    user_id=teams_user.id,
-                    tool_id=teams_tool.id,
-                    license_type="Teams Premium",
-                ),
-                LicenseInventory(
-                    tool_id=teams_tool.id,
-                    snapshot_date=date(2025, 12, 30),
-                    purchased_seats=2,
-                    consumed_seats=1,
-                ),
-                UsageDaily(
-                    user_id=low_use_user.id,
-                    tool_id=paid_tool.id,
-                    usage_date=date(2025, 12, 1),
-                    request_count=2,
-                    input_tokens=10,
-                    output_tokens=20,
-                    cost=Decimal("0.010000"),
-                ),
-            ]
-        )
-
-        db.add_all(
-            [
-                UsageDaily(
-                    user_id=active_free_user.id,
-                    tool_id=free_tool.id,
-                    usage_date=date(2025, 10, 1) + timedelta(days=day),
-                    request_count=1,
-                    input_tokens=10,
-                    output_tokens=20,
-                    cost=Decimal("0.000000"),
-                )
-                for day in range(30)
-            ]
-        )
-
-        db.add(
-            MeetingDaily(
-                user_id=teams_user.id,
-                tool_id=teams_tool.id,
-                usage_date=date(2025, 12, 1),
-                meeting_count=1,
-            )
-        )
-
-        db.commit()
-    finally:
-        db_generator.close()
 
     response = client.get(
-        "/api/v1/recommendations",
-        params={"start_date": "2025-09-30", "end_date": "2025-12-30"},
+        f"/api/v1/usage{endpoint}"
     )
 
-    assert response.status_code == 200
-    report = response.json()
-
-    assert report["data_available"] is True
-
-    recommendations = {
-        item["code"]: item for item in report["recommendations"]
-    }
-
-    assert recommendations["idle_licenses"]["affected_users"] == [
-        "Idle User"
-    ]
-    assert recommendations["low_usage_licenses"]["affected_users"] == [
-        "Low Use User"
-    ]
-    assert recommendations["free_power_users"]["affected_users"] == [
-        "Active Free User"
-    ]
-    assert recommendations["right_size_teams_premium"]["evidence"][
-        "unassigned_seats"
-    ] == 1
+    assert response.status_code == 401

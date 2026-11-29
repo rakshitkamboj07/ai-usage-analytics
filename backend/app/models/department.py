@@ -1,4 +1,6 @@
+
 from datetime import datetime
+from datetime import timezone
 
 from sqlalchemy import DateTime
 from sqlalchemy import Integer
@@ -32,5 +34,7 @@ class Department(Base):
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc).replace(
+            tzinfo=None
+        ),
     )

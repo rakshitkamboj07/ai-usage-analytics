@@ -1,3 +1,4 @@
+
 from app.models.user import User
 from app.models.department import Department
 from app.models.tool import Tool
@@ -8,6 +9,11 @@ from app.models.meeting_daily import MeetingDaily
 from app.models.surface_usage_daily import SurfaceUsageDaily
 from app.models.copilot_usage_period import CopilotUsagePeriod
 from app.models.teams_activity_period import TeamsActivityPeriod
+from app.models.copilot_usage_aggregate import CopilotUsageAggregate
+from app.models.department_license_aggregate import DepartmentLicenseAggregate
+from app.models.license_pricing import LicensePricing
+from app.models.sync_history import SyncHistory
+
 
 __all__ = [
     "User",
@@ -20,4 +26,8 @@ __all__ = [
     "SurfaceUsageDaily",
     "CopilotUsagePeriod",
     "TeamsActivityPeriod",
+    "CopilotUsageAggregate",
+    "DepartmentLicenseAggregate",
+    "LicensePricing",
+    "SyncHistory",
 ]

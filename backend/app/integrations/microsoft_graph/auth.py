@@ -1,38 +1,39 @@
 import msal
 
-from app.core.config import settings
+from app.integrations.key_vault_client import (
+    get_graph_credentials,
+)
 
 
 class GraphAuth:
+
     @staticmethod
     def get_access_token() -> str:
-        if not all(
-            [
-                settings.GRAPH_TENANT_ID,
-                settings.GRAPH_CLIENT_ID,
-                settings.GRAPH_CLIENT_SECRET,
-            ]
-        ):
-            raise ValueError(
-                "Microsoft Graph credentials are not configured."
-            )
+        credentials = get_graph_credentials()
 
         authority = (
             "https://login.microsoftonline.com/"
-            f"{settings.GRAPH_TENANT_ID}"
+            f"{credentials.tenant_id}"
         )
 
         app = msal.ConfidentialClientApplication(
-            client_id=settings.GRAPH_CLIENT_ID,
-            client_credential=settings.GRAPH_CLIENT_SECRET,
+            client_id=credentials.client_id,
+            client_credential=credentials.client_secret,
             authority=authority,
         )
+
         result = app.acquire_token_for_client(
             scopes=["https://graph.microsoft.com/.default"]
         )
-        if "access_token" not in result:
+
+        access_token = result.get("access_token")
+
+        if (
+            not isinstance(access_token, str)
+            or not access_token.strip()
+        ):
             raise RuntimeError(
                 "Unable to obtain a Microsoft Graph access token."
             )
 
-        return result["access_token"]
+        return access_token
