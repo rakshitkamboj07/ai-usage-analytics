@@ -21,6 +21,62 @@ interface SidebarProps {
   onToggle: () => void;
 }
 
+/* =========================================
+   Infocepts Brand Logo
+
+   Inline SVG - No external dependency
+   ========================================= */
+
+function InfoceptsLogo({
+  className = "",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 36 36"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Green Segment */}
+
+      <path
+        d="M16 12 L4 19"
+        stroke="#22C55E"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Blue Segment */}
+
+      <path
+        d="M22 4 L22 19"
+        stroke="#2589FF"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Red Segment */}
+
+      <path
+        d="M15 22 L28 30"
+        stroke="#EF4444"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/* =========================================
+   Main Sidebar Component
+   ========================================= */
+
 export default function Sidebar({
   collapsed,
   onToggle,
@@ -50,33 +106,88 @@ export default function Sidebar({
     >
       {/* ================================
           Company Branding
+
+          Infocepts Logo + Data & AI
           ================================ */}
 
       <div
         className="
-          flex h-20 shrink-0 items-center
-          justify-center border-b
-          border-[#293241] px-3
+          flex h-20 shrink-0
+          items-center justify-center
+          border-b border-[#293241]
+          px-3
         "
       >
         {collapsed ? (
-          <span className="text-xl font-bold text-white">
-            I
-          </span>
+          /* Collapsed Branding */
+
+          <div
+            className="
+              flex items-center
+              justify-center
+            "
+            title="Infocepts - Data & AI"
+            aria-label="Infocepts - Data & AI"
+          >
+            <InfoceptsLogo
+              className="h-9 w-9 shrink-0"
+            />
+          </div>
         ) : (
-          <div className="text-center">
-            <h1
+          /* Expanded Branding */
+
+          <div
+            className="
+              flex items-center
+              justify-center gap-2
+              select-none
+            "
+            title="Infocepts - Data & AI"
+          >
+            {/* Company Logo */}
+
+            <InfoceptsLogo
+              className="h-9 w-9 shrink-0"
+            />
+
+            {/* Company Name and Tagline */}
+
+            <div
               className="
-                text-xl font-bold italic
-                tracking-wider text-white
+                flex flex-col
+                items-center
+                justify-center
               "
             >
-              INFOCEPTS
-            </h1>
+              <h1
+                className="
+                  whitespace-nowrap
+                  text-[19px]
+                  font-extrabold
+                  italic
+                  leading-none
+                  tracking-[1.8px]
+                  text-white
+                "
+              >
+                INFOCEPTS
+              </h1>
 
-            <p className="text-xs text-slate-300">
-              Data & AI
-            </p>
+              <p
+                className="
+                  mt-1
+                  whitespace-nowrap
+                  text-[11px]
+                  font-bold
+                  italic
+                  leading-none
+                  tracking-[1.2px]
+                  text-slate-200
+                "
+              >
+                Data &amp; AI
+              </p>
+            </div>
           </div>
         )}
       </div>
