@@ -12,3 +12,5 @@
 **/.pytest_cache/
 
 .vscode/
+
+*.bak
