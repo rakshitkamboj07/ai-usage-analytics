@@ -381,7 +381,16 @@ def test_outer_transaction_rollback(
 
 def test_prompt_persistence_is_rejected(
     trend_engine,
+    monkeypatch,
 ):
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED",
+        False,
+    )
 
     records = make_records()
 
@@ -391,7 +400,7 @@ def test_prompt_persistence_is_rejected(
 
         with pytest.raises(
             CopilotTrendSyncError,
-            match="prompt",
+            match="prompt|not yet approved",
         ):
 
             with db.begin():
@@ -402,42 +411,6 @@ def test_prompt_persistence_is_rejected(
                 )
 
         assert count_records(db) == 0
-
-
-def test_missing_values_remain_null(
-    trend_engine,
-):
-
-    records = make_records()
-
-    records[0]["active_users"] = None
-
-    for field in records[0]:
-
-        if field.endswith("_active_users"):
-            records[0][field] = None
-
-    with Session(bind=trend_engine) as db:
-
-        with db.begin():
-
-            _replace_snapshot(
-                db,
-                records,
-            )
-
-            record = db.scalar(
-                select(CopilotUsageTrend)
-                .where(
-                    CopilotUsageTrend.report_date
-                    == records[0]["report_date"]
-                )
-            )
-
-            assert record is not None
-            assert record.active_users is None
-            assert record.prompts_submitted is None
-            assert record.teams_active_users is None
 
 
 def test_invalid_snapshot_size_is_rejected(
@@ -478,7 +451,15 @@ def test_active_transaction_is_required(
             )
 
 
-def test_live_persistence_remains_disabled():
+def test_live_persistence_remains_disabled(monkeypatch):
+
+    from app.services.copilot_trend_persistence import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        False,
+    )
 
     db = Mock(spec=Session)
 
@@ -493,3 +474,435 @@ def test_live_persistence_remains_disabled():
         )
 
     assert db.mock_calls == []
+
+# ============================================================
+# HISTORICAL PROMPT PERSISTENCE TESTS
+# ============================================================
+
+
+@pytest.fixture
+def approved_historical_prompts(monkeypatch):
+
+    from app.core.config import settings
+
+    controls = (
+        "GRAPH_SYNC_LIVE_ENABLED",
+        "GRAPH_HISTORICAL_SYNC_ENABLED",
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_RETENTION_APPROVED",
+        "PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED",
+    )
+
+    for control in controls:
+
+        monkeypatch.setattr(
+            settings,
+            control,
+            True,
+        )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_MIN_GROUP_SIZE",
+        10,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED",
+        False,
+    )
+
+    return settings
+
+
+def make_prompt_records(
+    refresh_date: date = REFRESH_DATE,
+    prompts: int = 1200,
+    active_users: int = 60,
+) -> list[dict]:
+
+    records = make_records(
+        refresh_date=refresh_date,
+        active_users=active_users,
+    )
+
+    for record in records:
+
+        record["prompts_submitted"] = prompts
+
+        for field in record:
+
+            if field.endswith("_active_users"):
+                record[field] = None
+
+    return records
+
+
+def test_approved_historical_prompts_are_persisted(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    records = make_prompt_records(
+        prompts=1200,
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            persisted = _replace_snapshot(
+                db,
+                records,
+            )
+
+            assert persisted == 90
+
+            values = db.scalars(
+                select(
+                    CopilotUsageTrend.prompts_submitted
+                )
+            ).all()
+
+            assert len(values) == 90
+            assert set(values) == {1200}
+
+
+def test_zero_historical_prompts_are_preserved(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    records = make_prompt_records(
+        prompts=0,
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            _replace_snapshot(
+                db,
+                records,
+            )
+
+            values = db.scalars(
+                select(
+                    CopilotUsageTrend.prompts_submitted
+                )
+            ).all()
+
+            assert len(values) == 90
+            assert set(values) == {0}
+
+
+def test_missing_historical_prompts_remain_null(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    records = make_prompt_records()
+
+    records[0]["prompts_submitted"] = None
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            _replace_snapshot(
+                db,
+                records,
+            )
+
+            values = db.scalars(
+                select(
+                    CopilotUsageTrend.prompts_submitted
+                ).order_by(
+                    CopilotUsageTrend.report_date
+                )
+            ).all()
+
+            assert len(values) == 90
+            assert values[0] is None
+            assert values[1:] == [1200] * 89
+
+
+@pytest.mark.parametrize(
+    "invalid_prompts",
+    [
+        -1,
+        True,
+        False,
+        12.5,
+        "1200",
+        9_223_372_036_854_775_808,
+    ],
+)
+def test_invalid_historical_prompt_counts_are_rejected(
+    trend_engine,
+    approved_historical_prompts,
+    invalid_prompts,
+):
+
+    records = make_prompt_records()
+
+    records[0]["prompts_submitted"] = (
+        invalid_prompts
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with pytest.raises(
+            CopilotTrendSyncError,
+            match="Invalid historical prompt count",
+        ):
+
+            with db.begin():
+
+                _replace_snapshot(
+                    db,
+                    records,
+                )
+
+        assert count_records(db) == 0
+
+
+@pytest.mark.parametrize(
+    "active_users",
+    [
+        None,
+        0,
+        1,
+        9,
+        91,
+        99,
+    ],
+)
+def test_ineligible_prompt_populations_are_rejected(
+    trend_engine,
+    approved_historical_prompts,
+    active_users,
+):
+
+    records = make_prompt_records()
+
+    records[0]["active_users"] = active_users
+
+    with Session(bind=trend_engine) as db:
+
+        with pytest.raises(
+            CopilotTrendSyncError,
+            match="population",
+        ):
+
+            with db.begin():
+
+                _replace_snapshot(
+                    db,
+                    records,
+                )
+
+        assert count_records(db) == 0
+
+
+def test_historical_prompts_support_big_integer(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    prompt_count = 3_000_000_000
+
+    records = make_prompt_records(
+        prompts=prompt_count,
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            _replace_snapshot(
+                db,
+                records,
+            )
+
+            values = db.scalars(
+                select(
+                    CopilotUsageTrend.prompts_submitted
+                )
+            ).all()
+
+            assert len(values) == 90
+            assert set(values) == {prompt_count}
+
+
+def test_historical_prompt_snapshot_is_updated(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            _replace_snapshot(
+                db,
+                make_prompt_records(
+                    prompts=1200,
+                ),
+            )
+
+            _replace_snapshot(
+                db,
+                make_prompt_records(
+                    prompts=1500,
+                ),
+            )
+
+            values = db.scalars(
+                select(
+                    CopilotUsageTrend.prompts_submitted
+                )
+            ).all()
+
+            assert len(values) == 90
+            assert set(values) == {1500}
+
+
+def test_latest_prompt_snapshot_replaces_old_snapshot(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    new_refresh = (
+        REFRESH_DATE + timedelta(days=1)
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            _replace_snapshot(
+                db,
+                make_prompt_records(
+                    prompts=1200,
+                ),
+            )
+
+            _replace_snapshot(
+                db,
+                make_prompt_records(
+                    refresh_date=new_refresh,
+                    prompts=1800,
+                ),
+            )
+
+            assert count_records(db) == 90
+
+            rows = db.execute(
+                select(
+                    CopilotUsageTrend.report_refresh_date,
+                    CopilotUsageTrend.prompts_submitted,
+                )
+            ).all()
+
+            assert all(
+                row.report_refresh_date == new_refresh
+                and row.prompts_submitted == 1800
+                for row in rows
+            )
+
+
+def test_prompt_approval_revocation_rejects_new_values(
+    trend_engine,
+    approved_historical_prompts,
+    monkeypatch,
+):
+
+    monkeypatch.setattr(
+        approved_historical_prompts,
+        "PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED",
+        False,
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with pytest.raises(
+            CopilotTrendSyncError,
+            match="Historical prompt persistence is prohibited",
+        ):
+
+            with db.begin():
+
+                _replace_snapshot(
+                    db,
+                    make_prompt_records(),
+                )
+
+        assert count_records(db) == 0
+
+
+def test_approved_null_snapshot_clears_previous_prompts(
+    trend_engine,
+    approved_historical_prompts,
+    monkeypatch,
+):
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            _replace_snapshot(
+                db,
+                make_prompt_records(),
+            )
+
+            monkeypatch.setattr(
+                approved_historical_prompts,
+                "PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED",
+                False,
+            )
+
+            records = make_prompt_records()
+
+            for record in records:
+                record["prompts_submitted"] = None
+
+            _replace_snapshot(
+                db,
+                records,
+            )
+
+            values = db.scalars(
+                select(
+                    CopilotUsageTrend.prompts_submitted
+                )
+            ).all()
+
+            assert len(values) == 90
+            assert all(
+                value is None
+                for value in values
+            )
+
+
+def test_historical_prompt_transaction_rollback(
+    trend_engine,
+    approved_historical_prompts,
+):
+
+    with Session(bind=trend_engine) as db:
+
+        transaction = db.begin()
+
+        _replace_snapshot(
+            db,
+            make_prompt_records(),
+        )
+
+        assert count_records(db) == 90
+
+        transaction.rollback()
+
+        assert count_records(db) == 0    

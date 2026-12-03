@@ -871,3 +871,696 @@ def test_observed_application_api_release(
     else:
 
         assert payload["observed_app_active_users"] == {}
+# ============================================================
+# HISTORICAL COPILOT ENGAGEMENT INTENSITY TESTS
+# ============================================================
+
+
+@pytest.fixture
+def approved_historical_dashboard(monkeypatch):
+
+    controls = (
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_RETENTION_APPROVED",
+        "PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED",
+    )
+
+    for control in controls:
+
+        monkeypatch.setattr(
+            settings,
+            control,
+            True,
+        )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_MIN_GROUP_SIZE",
+        10,
+    )
+
+    return settings
+
+
+def create_historical_snapshot(
+    db,
+    *,
+    refresh_date=REFRESH_DATE,
+    enabled_users=100,
+    active_users=60,
+    prompts=1200,
+    record_count=90,
+    overrides=None,
+):
+
+    from app.models import CopilotUsageTrend
+
+    overrides = overrides or {}
+
+    for index in range(record_count):
+
+        values = {
+            "period_code": "D90",
+            "report_date": (
+                refresh_date
+                - timedelta(days=89 - index)
+            ),
+            "report_refresh_date": refresh_date,
+            "enabled_users": enabled_users,
+            "active_users": active_users,
+            "prompts_submitted": prompts,
+        }
+
+        values.update(
+            overrides.get(index, {})
+        )
+
+        db.add(
+            CopilotUsageTrend(**values)
+        )
+
+
+def get_historical_dashboard_payload(client):
+
+    response = client.get(
+        "/api/v1/dashboard/trends"
+    )
+
+    assert response.status_code == 200
+
+    return response.json()[
+        "historical_copilot_trend"
+    ]
+
+
+def test_dashboard_historical_engagement_intensity(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(db)
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is True
+    assert payload["prompts_data_available"] is True
+    assert payload["engagement_intensity_available"] is True
+
+    assert payload["period_code"] == "D90"
+
+    assert payload["report_refresh_date"] == (
+        REFRESH_DATE.isoformat()
+    )
+
+    assert payload["period_start"] == (
+        REFRESH_DATE - timedelta(days=89)
+    ).isoformat()
+
+    assert payload["period_end"] == (
+        REFRESH_DATE.isoformat()
+    )
+
+    observations = payload["observations"]
+
+    assert len(observations) == 90
+
+    for observation in observations:
+
+        assert observation["active_users"] == 60
+        assert observation["adoption_rate"] == 60.0
+        assert observation["prompts_submitted"] == 1200
+        assert observation["engagement_intensity"] == 20.0
+
+
+def test_dashboard_engagement_intensity_rounding(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            prompts=1000,
+            active_users=60,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["observations"][0][
+        "engagement_intensity"
+    ] == 16.67
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED",
+    ],
+)
+def test_dashboard_historical_prompt_release_disabled(
+    dashboard_client,
+    approved_historical_dashboard,
+    monkeypatch,
+    control,
+):
+
+    client, test_session = dashboard_client
+
+    monkeypatch.setattr(
+        settings,
+        control,
+        False,
+    )
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(db)
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    # Existing adoption history remains available.
+    assert payload["data_available"] is True
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    assert len(payload["observations"]) == 90
+
+    for observation in payload["observations"]:
+
+        assert observation["active_users"] == 60
+        assert observation["adoption_rate"] == 60.0
+
+        assert observation["prompts_submitted"] is None
+
+        assert observation[
+            "engagement_intensity"
+        ] is None
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_RETENTION_APPROVED",
+    ],
+)
+def test_dashboard_historical_release_disabled(
+    dashboard_client,
+    approved_historical_dashboard,
+    monkeypatch,
+    control,
+):
+
+    client, test_session = dashboard_client
+
+    monkeypatch.setattr(
+        settings,
+        control,
+        False,
+    )
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(db)
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is False
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    assert payload["observations"] == []
+
+
+def test_dashboard_missing_historical_prompts(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            prompts=None,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is True
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    for observation in payload["observations"]:
+
+        assert observation["active_users"] == 60
+        assert observation["prompts_submitted"] is None
+
+        assert observation[
+            "engagement_intensity"
+        ] is None
+
+
+def test_dashboard_zero_historical_prompts(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            prompts=0,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["prompts_data_available"] is True
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is True
+
+    for observation in payload["observations"]:
+
+        assert observation["prompts_submitted"] == 0
+
+        assert observation[
+            "engagement_intensity"
+        ] == 0.0
+
+
+def test_dashboard_zero_active_users(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            active_users=0,
+            prompts=0,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is True
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    for observation in payload["observations"]:
+
+        assert observation["active_users"] == 0
+        assert observation["adoption_rate"] == 0.0
+
+        assert observation["prompts_submitted"] is None
+
+        assert observation[
+            "engagement_intensity"
+        ] is None
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_RETENTION_APPROVED",
+    ],
+)
+def test_dashboard_historical_release_disabled(
+    dashboard_client,
+    approved_historical_dashboard,
+    monkeypatch,
+    control,
+):
+
+    client, test_session = dashboard_client
+
+    monkeypatch.setattr(
+        settings,
+        control,
+        False,
+    )
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(db)
+
+    response = client.get(
+        "/api/v1/dashboard/trends"
+    )
+
+    # Global live data release restriction.
+    if control == "PRIVACY_LIVE_DATA_RELEASE_APPROVED":
+
+        assert response.status_code == 503
+
+        assert "observations" not in response.json()
+        assert "prompts_submitted" not in response.text
+        assert "engagement_intensity" not in response.text
+
+        return
+
+    # Historical-specific release restrictions.
+    assert response.status_code == 200
+
+    payload = response.json()[
+        "historical_copilot_trend"
+    ]
+
+    assert payload["data_available"] is False
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    assert payload["observations"] == []
+
+
+def test_dashboard_historical_small_enabled_population(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            overrides={
+                0: {
+                    "enabled_users": 8,
+                    "active_users": 8,
+                },
+            },
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    observation = payload["observations"][0]
+
+    assert observation["active_users"] is None
+    assert observation["adoption_rate"] is None
+    assert observation["prompts_submitted"] is None
+    assert observation["engagement_intensity"] is None
+
+
+def test_dashboard_historical_partial_prompt_availability(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            overrides={
+                0: {
+                    "prompts_submitted": None,
+                },
+                1: {
+                    "prompts_submitted": 0,
+                },
+                2: {
+                    "prompts_submitted": 1500,
+                },
+            },
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["prompts_data_available"] is True
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is True
+
+    observations = payload["observations"]
+
+    assert observations[0]["prompts_submitted"] is None
+
+    assert observations[0][
+        "engagement_intensity"
+    ] is None
+
+    assert observations[1]["prompts_submitted"] == 0
+
+    assert observations[1][
+        "engagement_intensity"
+    ] == 0.0
+
+    assert observations[2]["prompts_submitted"] == 1500
+
+    assert observations[2][
+        "engagement_intensity"
+    ] == 25.0
+
+
+def test_dashboard_incomplete_historical_snapshot(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            record_count=89,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is False
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    assert payload["observations"] == []
+
+
+def test_dashboard_empty_historical_snapshot(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, _ = dashboard_client
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is False
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    assert payload["observations"] == []
+
+
+def test_dashboard_historical_all_observations_suppressed(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            active_users=5,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is False
+
+    assert payload["prompts_data_available"] is False
+
+    assert payload[
+        "engagement_intensity_available"
+    ] is False
+
+    assert payload["observations"] == []
+
+
+def test_dashboard_historical_big_integer_prompts(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            prompts=3_000_000_000,
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    observation = payload["observations"][0]
+
+    assert observation["prompts_submitted"] == (
+        3_000_000_000
+    )
+
+    assert observation["engagement_intensity"] == (
+        50_000_000.0
+    )
+
+
+def test_dashboard_historical_authentication_required(
+    dashboard_client,
+    approved_historical_dashboard,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(db)
+
+    app.dependency_overrides.pop(
+        require_analytics_reader,
+        None,
+    )
+
+    response = client.get(
+        "/api/v1/dashboard/trends"
+    )
+
+    assert response.status_code == 401
+
+    assert "prompts_submitted" not in response.text
+    assert "engagement_intensity" not in response.text
+@pytest.mark.parametrize(
+    "active_users",
+    [
+        None,
+        1,
+        5,
+        9,
+        91,
+        95,
+        99,
+    ],
+)
+def test_dashboard_historical_privacy_suppression(
+    dashboard_client,
+    approved_historical_dashboard,
+    active_users,
+):
+
+    client, test_session = dashboard_client
+
+    with test_session.begin() as db:
+
+        create_historical_snapshot(
+            db,
+            overrides={
+                0: {
+                    "active_users": active_users,
+                },
+            },
+        )
+
+    payload = get_historical_dashboard_payload(
+        client
+    )
+
+    assert payload["data_available"] is True
+
+    observations = payload["observations"]
+
+    suppressed = observations[0]
+
+    assert suppressed["active_users"] is None
+    assert suppressed["adoption_rate"] is None
+    assert suppressed["prompts_submitted"] is None
+
+    assert suppressed[
+        "engagement_intensity"
+    ] is None
+
+    # Other eligible observations remain available.
+    assert observations[1]["active_users"] == 60
+
+    assert observations[1][
+        "engagement_intensity"
+    ] == 20.0    

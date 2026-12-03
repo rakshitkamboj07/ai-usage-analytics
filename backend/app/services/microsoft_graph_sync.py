@@ -311,6 +311,7 @@ def sync_microsoft_graph(
                 .values(observed_app_active_users=null())
             )
 
+
         # Replace department aggregates for the same
         # reporting window to prevent stale results.
 

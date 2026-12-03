@@ -1,4 +1,3 @@
-
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -12,12 +11,16 @@ from app.models import CopilotUsageTrend
 from app.services.copilot_trend_sync import (
     prepare_copilot_trend_records,
     CopilotTrendSyncError,
+    _historical_prompt_persistence_allowed,
+    _minimum_group_size,
 )
 
 
 _PERIOD_CODE = "D90"
 _EXPECTED_RECORDS = 90
-_MAX_INTEGER = 2147483647
+
+_MAX_INTEGER = 2_147_483_647
+_MAX_BIG_INTEGER = 9_223_372_036_854_775_807
 
 _GRAPH_SYNC_LOCK_ID = 7241938501
 
@@ -127,6 +130,66 @@ def _require_sync_lock(db: Session) -> None:
         )
 
 
+def _validate_historical_prompts(
+    record: dict[str, Any],
+    minimum: int,
+) -> None:
+    """
+    Validate approved organization-level prompt counts.
+
+    Contributor dominance cannot independently
+    be verified from the aggregate Graph report.
+
+    Metric-specific approval is therefore mandatory.
+    """
+
+    prompts = record["prompts_submitted"]
+
+    if prompts is None:
+        return
+
+    _require_persistence_approval()
+
+    if not _historical_prompt_persistence_allowed():
+        raise CopilotTrendSyncError(
+            "Historical prompt persistence is prohibited."
+        )
+
+    if (
+        type(prompts) is not int
+        or prompts < 0
+        or prompts > _MAX_BIG_INTEGER
+    ):
+        raise CopilotTrendSyncError(
+            "Invalid historical prompt count."
+        )
+
+    enabled_users = record["enabled_users"]
+    active_users = record["active_users"]
+
+    if (
+        enabled_users is None
+        or active_users is None
+        or enabled_users < minimum
+        or active_users < minimum
+    ):
+        raise CopilotTrendSyncError(
+            "Historical prompt population is insufficient."
+        )
+
+    if active_users > enabled_users:
+        raise CopilotTrendSyncError(
+            "Inconsistent historical prompt population."
+        )
+
+    inactive_users = enabled_users - active_users
+
+    if 0 < inactive_users < minimum:
+        raise CopilotTrendSyncError(
+            "Historical prompt population requires suppression."
+        )
+
+
 def _validate_snapshot(
     records: list[dict[str, Any]],
 ) -> date:
@@ -142,6 +205,8 @@ def _validate_snapshot(
         raise CopilotTrendSyncError(
             "Invalid historical snapshot size."
         )
+
+    minimum = _minimum_group_size()
 
     refresh_dates: set[date] = set()
     report_dates: set[date] = set()
@@ -190,11 +255,6 @@ def _validate_snapshot(
         refresh_dates.add(refresh_date)
         report_dates.add(report_date)
 
-        if record["prompts_submitted"] is not None:
-            raise CopilotTrendSyncError(
-                "Historical prompt persistence is prohibited."
-            )
-
         for field in _COUNT_FIELDS:
 
             value = record[field]
@@ -223,6 +283,11 @@ def _validate_snapshot(
                 raise CopilotTrendSyncError(
                     "Inconsistent historical user counts."
                 )
+
+        _validate_historical_prompts(
+            record,
+            minimum,
+        )
 
     if len(refresh_dates) != 1:
         raise CopilotTrendSyncError(
@@ -363,6 +428,9 @@ def persist_copilot_trend(
     Raw Graph rows must pass the existing
     historical privacy and validation service.
 
+    Only approved organization-level metrics
+    are retained.
+
     Transaction ownership remains with the
     Graph synchronization coordinator.
     """
@@ -373,11 +441,26 @@ def persist_copilot_trend(
 
     records = prepare_copilot_trend_records(rows)
 
-    # Retain only the approved organization-level trend.
+    prompts_approved = (
+        _historical_prompt_persistence_allowed()
+    )
+
     for record in records:
+
+        # Application history remains disabled
+        # for the current implementation.
         for field in _COUNT_FIELDS:
-            if field not in ("enabled_users", "active_users"):
+
+            if field not in (
+                "enabled_users",
+                "active_users",
+            ):
                 record[field] = None
+
+        # Never retain historical prompts
+        # without metric-specific approval.
+        if not prompts_approved:
+            record["prompts_submitted"] = None
 
     return _replace_snapshot(
         db,

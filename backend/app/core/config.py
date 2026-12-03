@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 from pydantic import Field, model_validator
@@ -96,10 +95,13 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     ENVIRONMENT: str = "development"
 
-    # Demo data generation - disabled by default
+    # Demo data generation
     DEMO_DATA_ENABLED: bool = False
 
-    # Privacy
+    # =========================================
+    # Privacy Controls
+    # =========================================
+
     PRIVACY_MIN_GROUP_SIZE: int = Field(
         default=10,
         ge=10,
@@ -107,8 +109,6 @@ class Settings(BaseSettings):
 
     PRIVACY_LIVE_DATA_RELEASE_APPROVED: bool = False
 
-    # Explicit approval for organization-level observed
-    # Copilot application activity reporting.
     PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED: bool = False
 
     PRIVACY_MAX_SINGLE_CONTRIBUTOR_PERCENT: int = Field(
@@ -123,11 +123,13 @@ class Settings(BaseSettings):
         le=75,
     )
 
-    # Synchronization execution controls
+    # =========================================
+    # Synchronization Controls
+    # =========================================
+
     GRAPH_SYNC_LIVE_ENABLED: bool = False
     GRAPH_SYNC_SCHEDULED_ENABLED: bool = False
 
-    # Overall synchronization deadline
     GRAPH_SYNC_MAX_DURATION_SECONDS: int = Field(
         default=600,
         ge=30,
@@ -138,21 +140,37 @@ class Settings(BaseSettings):
     # Historical Copilot Analytics Controls
     # =========================================
 
-    # Explicit approval for storing historical
-    # organization-level Copilot observations.
     PRIVACY_HISTORICAL_PERSISTENCE_APPROVED: bool = False
 
-    # Explicit approval for releasing historical
-    # observations through authorized analytics APIs.
     PRIVACY_HISTORICAL_RELEASE_APPROVED: bool = False
 
-    # Explicit approval for retaining only the
-    # latest historical reporting snapshot.
     PRIVACY_HISTORICAL_RETENTION_APPROVED: bool = False
 
-    # Operational control for historical Graph
-    # synchronization.
     GRAPH_HISTORICAL_SYNC_ENABLED: bool = False
+
+    # =========================================
+    # Historical Prompt Analytics Controls
+    # =========================================
+
+    # Explicit approval for storing historical
+    # organization-level prompt counts.
+    PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED: bool = False
+
+    # Explicit approval for releasing historical
+    # prompt metrics and derived analytics.
+    PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED: bool = False
+
+    # =========================================
+    # Historical Application Analytics Controls
+    # =========================================
+
+    # Explicit approval for storing historical
+    # organization-level application activity.
+    PRIVACY_HISTORICAL_APPLICATION_PERSISTENCE_APPROVED: bool = False
+
+    # Explicit approval for releasing historical
+    # application activity through analytics APIs.
+    PRIVACY_HISTORICAL_APPLICATION_RELEASE_APPROVED: bool = False
 
     # =========================================
     # Historical Configuration Validation
@@ -223,6 +241,72 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Historical synchronization requires "
                     "an approved retention policy."
+                )
+
+        # =====================================
+        # Historical Prompt Validation
+        # =====================================
+
+        if self.PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+                self.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Historical prompt persistence requires "
+                    "live data, historical persistence, "
+                    "and retention approvals."
+                )
+
+        if self.PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Historical prompt release requires "
+                    "historical release and prompt "
+                    "persistence approvals."
+                )
+
+        # =====================================
+        # Historical Application Validation
+        # =====================================
+
+        if self.PRIVACY_HISTORICAL_APPLICATION_PERSISTENCE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+                self.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Historical application persistence "
+                    "requires live data, historical "
+                    "persistence, and retention approvals."
+                )
+
+        if self.PRIVACY_HISTORICAL_APPLICATION_RELEASE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_APPLICATION_PERSISTENCE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Historical application release requires "
+                    "historical release and application "
+                    "persistence approvals."
                 )
 
         return self

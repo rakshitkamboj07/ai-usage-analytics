@@ -1,4 +1,3 @@
-
 from datetime import date
 from typing import Literal
 
@@ -129,8 +128,15 @@ class CopilotHistoricalObservation(BaseModel):
     Organization-level historical Copilot observation.
 
     Missing or privacy-suppressed metrics remain null.
+
     Observations must not be interpreted as monthly
     unique active-user counts.
+
+    Engagement intensity represents prompts submitted
+    per active user for the same reporting interval.
+
+    Historical prompt metrics require explicit
+    metric-specific release approval.
     """
 
     report_date: date
@@ -142,11 +148,24 @@ class CopilotHistoricalObservation(BaseModel):
         strict=True,
     )
 
-
     adoption_rate: float | None = Field(
         default=None,
         ge=0,
         le=100,
+        allow_inf_nan=False,
+        strict=True,
+    )
+
+    prompts_submitted: int | None = Field(
+        default=None,
+        ge=0,
+        le=9_223_372_036_854_775_807,
+        strict=True,
+    )
+
+    engagement_intensity: float | None = Field(
+        default=None,
+        ge=0,
         allow_inf_nan=False,
         strict=True,
     )
@@ -158,6 +177,9 @@ class CopilotHistoricalTrend(BaseModel):
 
     Historical reporting dates are independent of
     the existing Copilot D90 period summary.
+
+    Prompt and engagement availability are tracked
+    separately from historical adoption availability.
     """
 
     period_code: Literal["D90"] = "D90"
@@ -168,6 +190,10 @@ class CopilotHistoricalTrend(BaseModel):
     period_end: date | None = None
 
     data_available: bool = False
+
+    prompts_data_available: bool = False
+
+    engagement_intensity_available: bool = False
 
     observations: list[CopilotHistoricalObservation] = Field(
         default_factory=list,

@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -213,12 +212,69 @@ def _protect_active_count(
     return active
 
 
+def _historical_prompt_persistence_allowed() -> bool:
+    """
+    Require explicit approval for organization-level
+    historical prompt aggregate preparation.
+
+    Microsoft Graph does not provide individual
+    contributor distributions in this report.
+    """
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+        settings.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+        settings.PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED,
+    )
+
+    return all(
+        control is True
+        for control in required_controls
+    )
+
+
+def _protect_historical_prompts(
+    prompts: int | None,
+    protected_active: int | None,
+    minimum: int,
+) -> int | None:
+    """
+    Prepare approved Microsoft-provided aggregate
+    prompt counts.
+
+    Never estimate missing values.
+
+    Active population suppression remains mandatory.
+
+    Contributor dominance cannot independently
+    be verified from this aggregate source.
+    """
+
+    if not _historical_prompt_persistence_allowed():
+        return None
+
+    if prompts is None:
+        return None
+
+    if protected_active is None:
+        return None
+
+    if protected_active < minimum:
+        return None
+
+    return prompts
+
+
 def prepare_copilot_trend_records(
     rows: list[dict[str, str]],
 ) -> list[dict[str, Any]]:
     """
     Validate and prepare organization-level
     historical records without database writes.
+
+    Historical prompt preparation requires
+    explicit metric-specific approval.
 
     Population-based suppression is preliminary.
     Cross-date and cross-metric inference risks
@@ -306,11 +362,16 @@ def prepare_copilot_trend_records(
             minimum,
         )
 
-        # Validate prompts but never retain them.
-        _parse_optional_count(
+        prompts = _parse_optional_count(
             row,
             "Prompts Submitted",
             maximum=_MAX_BIG_INTEGER,
+        )
+
+        protected_prompts = _protect_historical_prompts(
+            prompts=prompts,
+            protected_active=protected_active,
+            minimum=minimum,
         )
 
         values = {
@@ -319,7 +380,7 @@ def prepare_copilot_trend_records(
             "report_refresh_date": refresh_date,
             "enabled_users": protected_enabled,
             "active_users": protected_active,
-            "prompts_submitted": None,
+            "prompts_submitted": protected_prompts,
         }
 
         for field, columns in _ACTIVITY_COLUMNS.items():
@@ -437,7 +498,6 @@ def _validate_sync_execution(
             "Historical persistence is not yet approved."
         )
 
-    # Local imports prevent circular dependencies.
     from app.services.copilot_trend_persistence import (
         _require_transaction,
         _require_sync_lock,
