@@ -28,6 +28,7 @@ import UsageTrendChart from "../../components/charts/UsageTrendChart";
 import ProductLicenseComparisonChart from "../../components/charts/ProductLicenseComparisonChart";
 import CopilotApplicationUsageChart from "../../components/charts/CopilotApplicationUsageChart";
 import CopilotAdoptionTrendChart from "../../components/charts/CopilotAdoptionTrendChart";
+import CopilotEngagementIntensityTrendChart from "../../components/charts/CopilotEngagementIntensityTrendChart";
 
 import { useDashboardData } from "./useDashboardData";
 
@@ -45,6 +46,7 @@ import {
 
 import {
   mapHistoricalTrendChart,
+  mapEngagementIntensityTrend,
 } from "./dashboard.trend.mapper";
 
 import {
@@ -97,7 +99,7 @@ function formatCount(
   metric?: DashboardMetric<number>,
 ): string {
   if (metric?.value == null) {
-    return "—";
+    return "â€”";
   }
 
   return numberFormatter.format(metric.value);
@@ -107,7 +109,7 @@ function formatPercentage(
   metric?: DashboardMetric<number>,
 ): string {
   if (metric?.value == null) {
-    return "—";
+    return "â€”";
   }
 
   return `${percentageFormatter.format(
@@ -119,7 +121,7 @@ function formatSeatAllocation(
   metric?: DashboardMetric<DashboardSeatAllocation>,
 ): string {
   if (metric?.value == null) {
-    return "—";
+    return "â€”";
   }
 
   const { assigned, enabled } = metric.value;
@@ -411,6 +413,13 @@ export default function Dashboard({
         : null,
     );
 
+  const engagementIntensityTrend =
+    mapEngagementIntensityTrend(
+      historicalTrendStatus === "success"
+        ? successfulData
+        : null,
+    );
+
   const copilotAdoptionTrend =
     mapCopilotAdoptionTrend(
       historicalTrendStatus === "success"
@@ -667,6 +676,28 @@ export default function Dashboard({
         content: (
           <CopilotAdoptionTrendChart
             data={copilotAdoptionTrend}
+            isLoading={false}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Engagement Intensity Trend */
+
+    if (
+      historicalTrendStatus === "success" &&
+      hasChartItems(
+        engagementIntensityTrend.items,
+        engagementIntensityTrend.unavailableReason,
+      ) &&
+      engagementIntensityTrend.availableObservations > 0
+    ) {
+      visibleCharts.push({
+        id: "copilot-engagement-intensity-trend",
+
+        content: (
+          <CopilotEngagementIntensityTrendChart
+            data={engagementIntensityTrend}
             isLoading={false}
           />
         ),
@@ -1204,3 +1235,4 @@ export default function Dashboard({
    Production analytics require verified
    employee authentication and authorization.
    ========================================= */
+   

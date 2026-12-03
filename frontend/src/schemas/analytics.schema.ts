@@ -181,7 +181,10 @@ export const copilotPeriodSummarySchema =
  * Historical organization-level observation.
  *
  * Preserve unavailable and privacy-suppressed
- * active-user counts as null.
+ * metrics as null.
+ *
+ * Engagement intensity is calculated by
+ * the backend, not the frontend.
  */
 export const copilotHistoricalObservationSchema =
   z.object({
@@ -194,17 +197,102 @@ export const copilotHistoricalObservationSchema =
     adoption_rate: percentageSchema
       .nullable()
       .default(null),
+
+    prompts_submitted:
+      nullableIntegerSchema.default(null),
+
+    engagement_intensity:
+      nullableNumberSchema.default(null),
+
   }).superRefine((observation, context) => {
-    if (
-      observation.active_users === null &&
-      observation.adoption_rate !== null
-    ) {
+
+    const {
+      active_users,
+      adoption_rate,
+      prompts_submitted,
+      engagement_intensity,
+    } = observation;
+
+    const reject = (
+      message: string,
+      path: string[],
+    ) => {
       context.addIssue({
         code: "custom",
-        message:
-          "Suppressed active-user observations must not expose adoption rates.",
-        path: ["adoption_rate"],
+        message,
+        path,
       });
+    };
+
+    /*
+     * Suppressed active-user observations
+     * must not expose derived adoption rates.
+     */
+
+    if (
+      active_users === null &&
+      adoption_rate !== null
+    ) {
+      reject(
+        "Suppressed active-user observations must not expose adoption rates.",
+        ["adoption_rate"],
+      );
+    }
+
+    /*
+     * Historical prompt and intensity
+     * observations require an eligible
+     * active-user population.
+     */
+
+    if (
+      active_users === null ||
+      active_users < 10
+    ) {
+      if (prompts_submitted !== null) {
+        reject(
+          "Historical prompts require an eligible active-user population.",
+          ["prompts_submitted"],
+        );
+      }
+
+      if (engagement_intensity !== null) {
+        reject(
+          "Engagement intensity requires an eligible active-user population.",
+          ["engagement_intensity"],
+        );
+      }
+    }
+
+    /*
+     * Derived intensity cannot be available
+     * when the source prompt count is missing.
+     */
+
+    if (
+      prompts_submitted === null &&
+      engagement_intensity !== null
+    ) {
+      reject(
+        "Engagement intensity requires an available prompt count.",
+        ["engagement_intensity"],
+      );
+    }
+
+    /*
+     * A confirmed zero prompt count must
+     * not produce positive intensity.
+     */
+
+    if (
+      prompts_submitted === 0 &&
+      engagement_intensity !== null &&
+      engagement_intensity !== 0
+    ) {
+      reject(
+        "Zero prompts must produce zero engagement intensity.",
+        ["engagement_intensity"],
+      );
     }
   });
 
@@ -226,15 +314,25 @@ export const copilotHistoricalTrendSchema =
 
     data_available: z.boolean(),
 
+    prompts_data_available:
+      z.boolean().default(false),
+
+    engagement_intensity_available:
+      z.boolean().default(false),
+
     observations: z.array(
       copilotHistoricalObservationSchema,
     ).max(90),
 
     source_limitations:
       sourceLimitationsSchema,
+
   }).superRefine((snapshot, context) => {
+
     const {
       data_available,
+      prompts_data_available,
+      engagement_intensity_available,
       report_refresh_date,
       period_start,
       period_end,
@@ -252,9 +350,14 @@ export const copilotHistoricalTrendSchema =
       });
     };
 
-    // Unavailable historical data must not
-    // contain observations or snapshot dates.
+    /*
+     * Unavailable historical data must not
+     * contain observations, snapshot dates
+     * or available metric indicators.
+     */
+
     if (!data_available) {
+
       if (observations.length !== 0) {
         reject(
           "Unavailable historical data must not contain observations.",
@@ -273,11 +376,28 @@ export const copilotHistoricalTrendSchema =
         );
       }
 
+      if (prompts_data_available) {
+        reject(
+          "Unavailable historical data cannot expose prompt availability.",
+          ["prompts_data_available"],
+        );
+      }
+
+      if (engagement_intensity_available) {
+        reject(
+          "Unavailable historical data cannot expose engagement intensity availability.",
+          ["engagement_intensity_available"],
+        );
+      }
+
       return;
     }
 
-    // Available snapshots require a complete
-    // and independently defined reporting window.
+    /*
+     * Available snapshots require a complete
+     * reporting window.
+     */
+
     if (
       report_refresh_date === null ||
       period_start === null ||
@@ -336,6 +456,10 @@ export const copilotHistoricalTrendSchema =
 
     let availableObservationCount = 0;
 
+    let availablePromptCount = 0;
+
+    let availableIntensityCount = 0;
+
     for (
       let index = 0;
       index < observations.length;
@@ -360,8 +484,11 @@ export const copilotHistoricalTrendSchema =
         startTimestamp +
         index * dayMilliseconds;
 
-      // Reject duplicate, unordered, missing
-      // and out-of-window reporting dates.
+      /*
+       * Reject duplicate, unordered, missing
+       * and out-of-window reporting dates.
+       */
+
       if (
         actualTimestamp !== expectedTimestamp
       ) {
@@ -378,14 +505,73 @@ export const copilotHistoricalTrendSchema =
       if (observation.active_users !== null) {
         availableObservationCount += 1;
       }
+
+      if (observation.prompts_submitted !== null) {
+        availablePromptCount += 1;
+      }
+
+      if (
+        observation.engagement_intensity !== null
+      ) {
+        availableIntensityCount += 1;
+      }
     }
 
-    // A snapshot containing only suppressed
-    // observations must not claim availability.
+    /*
+     * A snapshot containing only suppressed
+     * active-user observations must not
+     * claim availability.
+     */
+
     if (availableObservationCount === 0) {
       reject(
         "No historical active-user observations are available.",
         ["data_available"],
+      );
+    }
+
+    /*
+     * Prompt availability must agree with
+     * the actual released observations.
+     */
+
+    if (
+      prompts_data_available !==
+      (availablePromptCount > 0)
+    ) {
+      reject(
+        "Historical prompt availability is inconsistent with the observations.",
+        ["prompts_data_available"],
+      );
+    }
+
+    /*
+     * Engagement intensity availability
+     * must agree with released observations.
+     */
+
+    if (
+      engagement_intensity_available !==
+      (availableIntensityCount > 0)
+    ) {
+      reject(
+        "Historical engagement intensity availability is inconsistent with the observations.",
+        ["engagement_intensity_available"],
+      );
+    }
+
+    /*
+     * Engagement intensity cannot be
+     * available without source prompt data.
+     */
+
+    if (
+      engagement_intensity_available &&
+      !prompts_data_available
+    ) {
+      reject(
+        "Engagement intensity requires historical prompt availability.",
+        ["engagement_intensity_available"],
       );
     }
   });
