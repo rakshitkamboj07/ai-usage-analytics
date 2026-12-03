@@ -8,15 +8,16 @@ from app.core.config import settings
 
 from app.models import (
     CopilotUsageAggregate,
-    CopilotUsagePeriod,
+    CopilotUsageTrend,
     Department,
     DepartmentLicenseAggregate,
     LicenseInventory,
     Tool,
-    User,
 )
 
 from app.schemas.dashboard import (
+    CopilotHistoricalTrend,
+    CopilotHistoricalObservation,
     CopilotPeriodSummary,
     DashboardOverview,
     DashboardTrends,
@@ -25,7 +26,6 @@ from app.schemas.dashboard import (
     DepartmentLicenseUsage,
     DepartmentLicenseBreakdown,
     LicenseUtilization,
-    DashboardTopUser,
     DashboardTopUsers,
 )
 
@@ -46,6 +46,17 @@ _SOURCE_LIMITATIONS = [
     "Teams Premium-specific activity metrics are not yet available.",
     "License inventory represents Graph-reported enabled and consumed seats.",
 ]
+
+_HISTORICAL_SOURCE_LIMITATIONS = (
+    "Historical observations are independent of the D90 period summary.",
+    "Missing or privacy-suppressed observations must not be treated as zero.",
+    "Historical active-user counts must not be summed into monthly unique users.",
+)
+
+_TOP_USERS_LIMITATION = (
+    "Individual employee usage rankings are disabled "
+    "under the aggregate analytics privacy policy."
+)
 
 
 # ============================================================
@@ -113,19 +124,6 @@ def _percentage(
         numerator * 100 / denominator,
         1,
     )
-
-
-def _usage_priority(
-    prompts: int,
-) -> str:
-
-    if prompts >= 200:
-        return "High"
-
-    if prompts >= 100:
-        return "Medium"
-
-    return "Low"
 
 
 def _latest_inventory_date(
@@ -260,11 +258,157 @@ def get_dashboard_overview(
         prompts_chat_web=aggregate.prompts_chat_web,
         total_active_days=aggregate.total_active_days,
         app_active_users=aggregate.app_active_users,
+        observed_app_active_users=(
+            aggregate.observed_app_active_users or {}
+            if (
+                settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED
+                and settings.PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED
+            )
+            else {}
+        ),
         license_utilization=licenses,
         data_available=True,
         source_limitations=list(
             _SOURCE_LIMITATIONS
         ),
+    )
+
+
+# ============================================================
+# HISTORICAL COPILOT TREND
+# ============================================================
+
+def _get_historical_copilot_trend(
+    db: Session,
+) -> CopilotHistoricalTrend:
+
+    limitations = list(_HISTORICAL_SOURCE_LIMITATIONS)
+
+    def unavailable(reason: str) -> CopilotHistoricalTrend:
+        return CopilotHistoricalTrend(
+            period_code=_PERIOD_CODE,
+            data_available=False,
+            observations=[],
+            source_limitations=[*limitations, reason],
+        )
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+        settings.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+    )
+
+    if not all(control is True for control in required_controls):
+        return unavailable(
+            "Historical Copilot data release is not yet approved."
+        )
+
+    rows = db.execute(
+        select(
+            CopilotUsageTrend.report_date,
+            CopilotUsageTrend.report_refresh_date,
+            CopilotUsageTrend.enabled_users,
+            CopilotUsageTrend.active_users,
+        )
+        .where(
+            CopilotUsageTrend.period_code == _PERIOD_CODE,
+        )
+        .order_by(CopilotUsageTrend.report_date)
+        .limit(_PERIOD_DAYS + 1)
+    ).all()
+
+    if len(rows) != _PERIOD_DAYS:
+        return unavailable(
+            "A complete historical snapshot is unavailable."
+        )
+
+    refresh_dates = {
+        row.report_refresh_date for row in rows
+    }
+
+    if len(refresh_dates) != 1:
+        return unavailable(
+            "Historical snapshot dates are inconsistent."
+        )
+
+    refresh_date = next(iter(refresh_dates))
+    period_start = rows[0].report_date
+    period_end = rows[-1].report_date
+
+    if (
+        refresh_date > _today()
+        or period_end > refresh_date
+        or period_start > period_end
+    ):
+        return unavailable(
+            "Historical reporting dates are invalid."
+        )
+
+    minimum = _minimum_group_size()
+    observations = []
+
+    for index, row in enumerate(rows):
+
+        expected_date = period_start + timedelta(days=index)
+
+        if row.report_date != expected_date:
+            return unavailable(
+                "Historical reporting dates are inconsistent."
+            )
+
+        active = row.active_users
+        enabled = row.enabled_users
+
+        if (
+            type(active) is not int
+            or type(enabled) is not int
+            or enabled < minimum
+            or active < 0
+            or active > enabled
+            or active > 2_147_483_647
+            or 0 < active < minimum
+            or 0 < enabled - active < minimum
+        ):
+            active = None
+
+        adoption_rate = None
+
+        if (
+            active is not None
+            and type(enabled) is int
+            and minimum <= enabled <= 2_147_483_647
+            and 0 <= active <= enabled
+        ):
+            adoption_rate = round(
+                (active / enabled) * 100,
+                1,
+            )
+
+        observations.append(
+            CopilotHistoricalObservation(
+                report_date=row.report_date,
+                active_users=active,
+                adoption_rate=adoption_rate,
+            )
+        )
+
+    if not any(
+        item.active_users is not None
+        for item in observations
+    ):
+        return unavailable(
+            "No releasable historical observations are available."
+        )
+
+    return CopilotHistoricalTrend(
+        period_code=_PERIOD_CODE,
+        report_refresh_date=refresh_date,
+        period_start=period_start,
+        period_end=period_end,
+        data_available=True,
+        observations=observations,
+        source_limitations=limitations,
     )
 
 
@@ -276,11 +420,16 @@ def get_dashboard_trends(
     db: Session,
 ) -> DashboardTrends:
 
+    historical_trend = (
+        _get_historical_copilot_trend(db)
+    )
+
     aggregate = _latest_organization_aggregate(db)
 
     if aggregate is None:
 
         return DashboardTrends(
+            historical_copilot_trend=historical_trend,
             source_limitations=list(
                 _SOURCE_LIMITATIONS
             ),
@@ -300,6 +449,7 @@ def get_dashboard_trends(
             active_users=aggregate.active_users,
             total_active_days=aggregate.total_active_days,
         ),
+        historical_copilot_trend=historical_trend,
         source_limitations=list(
             _SOURCE_LIMITATIONS
         ),
@@ -351,7 +501,6 @@ def get_department_breakdown(
 
     minimum = _minimum_group_size()
 
-    # Publish only eligible department groups.
     eligible_rows = [
         row
         for row in rows
@@ -361,9 +510,6 @@ def get_department_breakdown(
         )
     ]
 
-    # Complementary suppression:
-    # Do not expose departments if subtraction from
-    # the organization total would reveal a small residual.
     published_population = sum(
         row.reported_users
         for row in eligible_rows
@@ -525,87 +671,33 @@ def get_department_license_breakdown(
 
 
 # ============================================================
-# TOP USERS
+# TOP USERS - PRIVACY RESTRICTED
 # ============================================================
 
 def get_dashboard_top_users(
     db: Session,
     limit: int = 10,
 ) -> DashboardTopUsers:
+    """
+    Preserve the existing response contract without
+    retrieving individual employee usage information.
+
+    Individual usage rankings are outside the current
+    aggregate analytics release scope.
+    """
 
     limit = max(
         1,
         min(limit, 50),
     )
 
-    organization = _latest_organization_aggregate(db)
-
-    if organization is None:
-
-        return DashboardTopUsers(
-            period_code=_PERIOD_CODE,
-            report_refresh_date=None,
-            limit=limit,
-            users=[],
-            source_limitations=list(
-                _SOURCE_LIMITATIONS
-            ),
-        )
-
-    rows = db.execute(
-        select(
-            User.display_name,
-            User.department,
-            CopilotUsagePeriod.prompts_all_apps,
-            CopilotUsagePeriod.prompts_chat_work,
-            CopilotUsagePeriod.prompts_chat_web,
-            CopilotUsagePeriod.active_days,
-        )
-        .join(
-            CopilotUsagePeriod,
-            CopilotUsagePeriod.user_id == User.id,
-        )
-        .where(
-            CopilotUsagePeriod.period_code == _PERIOD_CODE,
-            CopilotUsagePeriod.report_refresh_date
-            == organization.report_refresh_date,
-            CopilotUsagePeriod.prompts_all_apps.is_not(None),
-            CopilotUsagePeriod.prompts_chat_work.is_not(None),
-            CopilotUsagePeriod.prompts_chat_web.is_not(None),
-            CopilotUsagePeriod.active_days.is_not(None),
-        )
-        .order_by(
-            CopilotUsagePeriod.prompts_all_apps.desc(),
-            User.display_name.asc(),
-        )
-        .limit(limit)
-    ).all()
-
-    users = []
-
-    for rank, row in enumerate(rows, start=1):
-
-        prompts = row.prompts_all_apps
-
-        users.append(
-            DashboardTopUser(
-                rank=rank,
-                display_name=row.display_name,
-                department=row.department or "Unassigned",
-                total_prompts=prompts,
-                prompts_chat_work=row.prompts_chat_work,
-                prompts_chat_web=row.prompts_chat_web,
-                active_days=row.active_days,
-                priority=_usage_priority(prompts),
-            )
-        )
-
     return DashboardTopUsers(
         period_code=_PERIOD_CODE,
-        report_refresh_date=organization.report_refresh_date,
+        report_refresh_date=None,
         limit=limit,
-        users=users,
-        source_limitations=list(
-            _SOURCE_LIMITATIONS
-        ),
+        users=[],
+        source_limitations=[
+            *_SOURCE_LIMITATIONS,
+            _TOP_USERS_LIMITATION,
+        ],
     )

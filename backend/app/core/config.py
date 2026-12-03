@@ -1,7 +1,7 @@
 
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import (
     BaseSettings,
     SettingsConfigDict,
@@ -56,14 +56,13 @@ class Settings(BaseSettings):
     SECRET_KEY: str
 
     # Dashboard authentication - Microsoft Entra ID
-
     AUTH_TENANT_ID: str | None = None
     AUTH_AUDIENCE: str | None = None
     AUTH_ALLOWED_CLIENT_IDS: str | None = None
     AUTH_REQUIRED_SCOPE: str | None = None
+
     AUTH_READER_ROLE: str = "Analytics.Reader"
     AUTH_ADMIN_ROLE: str = "Analytics.Admin"
-
 
     # Azure Key Vault
     KEY_VAULT_URL: str | None = None
@@ -97,14 +96,20 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     ENVIRONMENT: str = "development"
 
-    # Demo data generation — disabled by default
+    # Demo data generation - disabled by default
     DEMO_DATA_ENABLED: bool = False
 
     # Privacy
-
-    PRIVACY_MIN_GROUP_SIZE: int = Field(default=10, ge=10)
+    PRIVACY_MIN_GROUP_SIZE: int = Field(
+        default=10,
+        ge=10,
+    )
 
     PRIVACY_LIVE_DATA_RELEASE_APPROVED: bool = False
+
+    # Explicit approval for organization-level observed
+    # Copilot application activity reporting.
+    PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED: bool = False
 
     PRIVACY_MAX_SINGLE_CONTRIBUTOR_PERCENT: int = Field(
         default=50,
@@ -118,8 +123,6 @@ class Settings(BaseSettings):
         le=75,
     )
 
-
-
     # Synchronization execution controls
     GRAPH_SYNC_LIVE_ENABLED: bool = False
     GRAPH_SYNC_SCHEDULED_ENABLED: bool = False
@@ -130,6 +133,99 @@ class Settings(BaseSettings):
         ge=30,
         le=3600,
     )
+
+    # =========================================
+    # Historical Copilot Analytics Controls
+    # =========================================
+
+    # Explicit approval for storing historical
+    # organization-level Copilot observations.
+    PRIVACY_HISTORICAL_PERSISTENCE_APPROVED: bool = False
+
+    # Explicit approval for releasing historical
+    # observations through authorized analytics APIs.
+    PRIVACY_HISTORICAL_RELEASE_APPROVED: bool = False
+
+    # Explicit approval for retaining only the
+    # latest historical reporting snapshot.
+    PRIVACY_HISTORICAL_RETENTION_APPROVED: bool = False
+
+    # Operational control for historical Graph
+    # synchronization.
+    GRAPH_HISTORICAL_SYNC_ENABLED: bool = False
+
+    # =========================================
+    # Historical Configuration Validation
+    # =========================================
+
+    @model_validator(mode="after")
+    def validate_historical_configuration(
+        self,
+    ) -> "Settings":
+
+        if (
+            self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED
+            and not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED
+        ):
+            raise ValueError(
+                "Historical persistence requires "
+                "general live data approval."
+            )
+
+        if (
+            self.PRIVACY_HISTORICAL_RELEASE_APPROVED
+            and not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED
+        ):
+            raise ValueError(
+                "Historical release requires "
+                "general live data approval."
+            )
+
+        if (
+            self.PRIVACY_HISTORICAL_RELEASE_APPROVED
+            and not self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED
+        ):
+            raise ValueError(
+                "Historical release requires "
+                "historical persistence approval."
+            )
+
+        if (
+            self.PRIVACY_HISTORICAL_RELEASE_APPROVED
+            and not self.PRIVACY_HISTORICAL_RETENTION_APPROVED
+        ):
+            raise ValueError(
+                "Historical release requires "
+                "an approved retention policy."
+            )
+
+        if self.GRAPH_HISTORICAL_SYNC_ENABLED:
+
+            if not self.GRAPH_SYNC_LIVE_ENABLED:
+                raise ValueError(
+                    "Historical synchronization requires "
+                    "live Graph synchronization."
+                )
+
+            if not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED:
+                raise ValueError(
+                    "Historical synchronization requires "
+                    "general live data approval."
+                )
+
+            if not self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED:
+                raise ValueError(
+                    "Historical synchronization requires "
+                    "historical persistence approval."
+                )
+
+            if not self.PRIVACY_HISTORICAL_RETENTION_APPROVED:
+                raise ValueError(
+                    "Historical synchronization requires "
+                    "an approved retention policy."
+                )
+
+        return self
 
 
 settings = Settings()

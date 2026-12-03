@@ -1017,3 +1017,270 @@ def test_license_overallocation_preserved(
     _assert_no_individual_persistence(
         db_session
     )
+
+
+
+# --------------------------------------------------
+# Observed application activity privacy tests
+# --------------------------------------------------
+
+@pytest.mark.parametrize(
+    "approved",
+    [False, True],
+)
+def test_observed_application_release_disabled(
+    db_session,
+    graph_client,
+    monkeypatch,
+    approved,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        True,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        approved,
+    )
+
+    # Synthetic partial application activity.
+    for row in graph_client.copilot_rows[25:]:
+        row["Word Copilot Last Activity Date"] = ""
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    db_session.expire_all()
+
+    aggregate = _organization(db_session)
+
+    assert aggregate is not None
+    assert aggregate.active_users == 40
+
+    if approved:
+        assert aggregate.observed_app_active_users[
+            "word_copilot"
+        ] == 25
+    else:
+        assert aggregate.observed_app_active_users is None
+
+    for department in _departments(db_session):
+        assert department.observed_app_active_users is None
+
+    _assert_no_individual_persistence(db_session)
+
+
+def test_observed_application_snapshot_retention(
+    db_session,
+    graph_client,
+    monkeypatch,
+):
+    from datetime import timedelta
+    from app.core.config import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        True,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        True,
+    )
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    aggregate = _organization(db_session)
+
+    assert aggregate is not None
+
+    assert aggregate.observed_app_active_users[
+        "word_copilot"
+    ] == 40
+
+    aggregate.report_refresh_date = (
+        REFRESH_DATE - timedelta(days=1)
+    )
+
+    db_session.commit()
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    db_session.expire_all()
+
+    snapshots = db_session.scalars(
+        select(CopilotUsageAggregate).where(
+            CopilotUsageAggregate.scope == "organization",
+            CopilotUsageAggregate.period_code == "D90",
+        )
+    ).all()
+
+    assert len(snapshots) == 2
+
+    for snapshot in snapshots:
+
+        assert snapshot.prompts_all_apps == 1800
+
+        if snapshot.report_refresh_date == REFRESH_DATE:
+
+            assert snapshot.observed_app_active_users[
+                "word_copilot"
+            ] == 40
+
+        else:
+
+            assert snapshot.observed_app_active_users is None
+
+    _assert_no_individual_persistence(db_session)
+
+
+
+def test_observed_application_rejects_older_report(
+    db_session,
+    graph_client,
+    monkeypatch,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        True,
+    )
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        True,
+    )
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    for row in graph_client.copilot_rows:
+        row["Report Refresh Date"] = "11/15/2026"
+
+    with pytest.raises(
+        GraphSyncError,
+        match="Older D90 report",
+    ):
+        sync_microsoft_graph(db_session, graph_client)
+
+    db_session.expire_all()
+
+    aggregate = _organization(db_session)
+
+    assert aggregate is not None
+    assert aggregate.report_refresh_date == REFRESH_DATE
+    assert aggregate.prompts_all_apps == 1800
+
+    assert aggregate.observed_app_active_users[
+        "word_copilot"
+    ] == 40
+
+    _assert_no_individual_persistence(db_session)
+
+
+
+def test_observed_application_revocation(
+    db_session,
+    graph_client,
+    monkeypatch,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        True,
+    )
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        True,
+    )
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    aggregate = _organization(db_session)
+    assert aggregate.observed_app_active_users["word_copilot"] == 40
+
+    db_session.commit()
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        False,
+    )
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    db_session.expire_all()
+    aggregate = _organization(db_session)
+
+    assert aggregate.observed_app_active_users is None
+    assert aggregate.prompts_all_apps == 1800
+
+    _assert_no_individual_persistence(db_session)
+
+
+@pytest.mark.parametrize("period", ["D7", "D180"])
+def test_observed_application_other_periods(
+    db_session,
+    graph_client,
+    monkeypatch,
+    period,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        True,
+    )
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        True,
+    )
+
+    sync_microsoft_graph(db_session, graph_client)
+
+    for row in graph_client.copilot_rows:
+        row["Report Period"] = period[1:]
+        row["Active Usage Days for All Apps"] = "5"
+
+    monkeypatch.setattr(
+        graph_client,
+        "get_copilot_usage_report",
+        lambda requested_period: graph_client.copilot_rows,
+    )
+
+    sync_microsoft_graph(
+        db_session,
+        graph_client,
+        period_code=period,
+    )
+
+    db_session.expire_all()
+
+    snapshots = db_session.scalars(
+        select(CopilotUsageAggregate).where(
+            CopilotUsageAggregate.scope == "organization"
+        )
+    ).all()
+
+    assert len(snapshots) == 2
+
+    for snapshot in snapshots:
+        if snapshot.period_code == "D90":
+            assert snapshot.observed_app_active_users["word_copilot"] == 40
+        else:
+            assert snapshot.observed_app_active_users is None
+
+    _assert_no_individual_persistence(db_session)

@@ -781,6 +781,12 @@ def test_graph_initialization_failure(
         failed_client,
     )
 
+    monkeypatch.setattr(
+        graph_sync,
+        "CopilotTrendClient",
+        failed_client,
+    )
+
     with pytest.raises(
         graph_sync.SyncExecutionFailed
     ) as error:

@@ -13,6 +13,7 @@ from app.models.copilot_usage_aggregate import CopilotUsageAggregate
 from app.models.department_license_aggregate import DepartmentLicenseAggregate
 from app.models.license_pricing import LicensePricing
 from app.models.sync_history import SyncHistory
+from app.models.copilot_usage_trend import CopilotUsageTrend
 
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "DepartmentLicenseAggregate",
     "LicensePricing",
     "SyncHistory",
+    "CopilotUsageTrend",
 ]

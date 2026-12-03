@@ -1,467 +1,756 @@
 import {
-  UsersRound,
-  MessagesSquare,
-  Award,
-  Users,
   LayoutGrid,
   CalendarDays,
   ChevronDown,
   Download,
+  UsersRound,
+  Award,
+  MessagesSquare,
   TrendingUp,
-  UserX,
-  Wallet,
+  Ticket,
+  Users,
   PieChart,
 } from "lucide-react";
 
-import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
-
-/* =========================================
-   UI Components
-   ========================================= */
+import type { ReactNode } from "react";
 
 import StatCard from "../../components/ui/StatCard";
 
-/* =========================================
-   Chart Components
-   ========================================= */
-
-import UsageTrendChart from "../../components/charts/UsageTrendChart";
-import UsageMixChart from "../../components/charts/DonutChart";
-import EngagementChart from "../../components/charts/EngagementChart";
 import LicenseUtilization from "../../components/charts/LicenseUtilization";
-import BarChart from "../../components/charts/BarChart";
-import DepartmentAdoptionChart from "../../components/charts/DepartmentAdoptionChart";
+import LicenseAvailabilityChart from "../../components/charts/LicenseAvailabilityChart";
 import DepartmentLicenseChart from "../../components/charts/DepartmentLicenseChart";
-import { departmentMockData } from "../../mocks/department.mock";
-import type { DepartmentAnalyticsData } from "../../types/department.types";
-import LicenseUtilizationDonutChart from "../../components/charts/LicenseUtilizationDonutChart";
-import LicenseCostOptimizationChart from "../../components/charts/LicenseCostOptimizationChart";
-import { licenseAnalyticsMockData } from "../../mocks/licenseAnalytics.mock";
-import type { LicenseAnalyticsData } from "../../types/licenseAnalytics.types";
+import DepartmentAssignmentRateChart from "../../components/charts/DepartmentAssignmentRateChart";
+import DepartmentAdoptionChart from "../../components/charts/DepartmentAdoptionChart";
+import EngagementChart from "../../components/charts/EngagementChart";
+import CopilotEngagementOverviewChart from "../../components/charts/CopilotEngagementOverviewChart";
+import UsageMixChart from "../../components/charts/UsageMixChart";
+import UsageTrendChart from "../../components/charts/UsageTrendChart";
+import ProductLicenseComparisonChart from "../../components/charts/ProductLicenseComparisonChart";
 import CopilotApplicationUsageChart from "../../components/charts/CopilotApplicationUsageChart";
-import EmployeeEngagementChart from "../../components/charts/EmployeeEngagementChart";
-import { employeeAnalyticsMockData } from "../../mocks/employeeAnalytics.mock";
-import type { EmployeeAnalyticsData } from "../../types/employeeAnalytics.types";
-import Top15UsersChart from "../../components/charts/Top15UsersChart";
-import SurfaceActivityChart from "../../components/charts/SurfaceActivityChart";
-import { surfaceAnalyticsMockData } from "../../mocks/surfaceAnalytics.mock";
-import type { SurfaceAnalyticsData } from "../../types/surfaceAnalytics.types";
+import CopilotAdoptionTrendChart from "../../components/charts/CopilotAdoptionTrendChart";
+
+import { useDashboardData } from "./useDashboardData";
+
+import {
+  mapLicenseInventoryChart,
+  mapDepartmentLicenseChart,
+  mapDepartmentAssignmentRate,
+  mapCopilotEngagementOverview,
+  mapEngagementChart,
+  mapPromptMixChart,
+  mapProductLicenseComparison,
+  mapApplicationUsageChart,
+  mapCopilotAdoptionTrend,
+} from "./dashboard.charts.mapper";
+
+import {
+  mapHistoricalTrendChart,
+} from "./dashboard.trend.mapper";
+
+import {
+  mapDepartmentUsageChart,
+} from "./dashboard.department.mapper";
+
+import type {
+  DashboardAccessOptions,
+  DashboardSectionStatus,
+} from "./useDashboardData";
+
+import type {
+  DashboardAnalyticsViewModel,
+  DashboardMetric,
+  DashboardSeatAllocation,
+} from "./dashboard.mapper";
 
 /* =========================================
-   TypeScript Data Types
-   ========================================= */
+   AI Usage Pulse - Overview Dashboard
 
-import type { DateRange } from "../../components/layout/Header";
-import type { UsageTrendPoint } from "../../components/charts/UsageTrendChart";
-import type { UsageMixItem } from "../../components/charts/DonutChart";
-import type { EngagementSegment } from "../../components/charts/EngagementChart";
-import type { LicenseItem } from "../../components/charts/LicenseUtilization";
-import type { PlatformUsageItem } from "../../components/charts/BarChart";
-import type { RecommendationItem } from "../../components/ui/RecommendationCard";
+   Display only available analytics.
 
-/* =========================================
-   Dashboard Layout Context
-   ========================================= */
-
-interface DashboardOutletContext {
-  dateRange?: DateRange;
-  onDateRangeChange?: (range: DateRange) => void;
-  onExport?: () => void;
-}
-
-/* =========================================
-   Date Range Configuration
-   ========================================= */
-
-const dateRangeOptions: {
-  label: string;
-  value: DateRange;
-}[] = [
-  { label: "Last 7 days", value: "7d" },
-  { label: "Last 30 days", value: "30d" },
-  { label: "Last 90 days", value: "90d" },
-  { label: "Last 12 months", value: "12m" },
-];
-
-/* =========================================
-   AI Usage Pulse - Dashboard Data Model
-
-   Centralized frontend data structure.
-   Future FastAPI responses will be mapped
-   to this interface.
-   ========================================= */
-
-export interface DashboardData {
-  reportYear: number;
-  isIllustrative: boolean;
-
-  // KPI Metrics
-
-  totalWorkforce: number;
-  copilotUsers: number;
-  paidCopilotSeats: number;
-  inactiveLicenses?: number | null;
-  potentialMonthlySavings?: number | null;
-  teamsPremiumAssigned: number;
-  teamsPremiumProcured: number;
-
-  // Primary Analytics
-
-  usageTrend: UsageTrendPoint[];
-  usageMix: UsageMixItem[];
-
-  // Additional Analytics
-
-  engagementSegments: EngagementSegment[];
-  licenses: LicenseItem[];
-  platformUsage: PlatformUsageItem[];
-  departmentAnalytics?: DepartmentAnalyticsData;
-  licenseAnalytics?: LicenseAnalyticsData;
-  employeeAnalytics?: EmployeeAnalyticsData;
-  surfaceAnalytics?: SurfaceAnalyticsData;
-
-  // Recommendations
-
-  recommendations: RecommendationItem[];
-}
-
-/* =========================================
-   Temporary Illustrative Data
-
-   Replace this data with FastAPI responses
-   during backend integration.
-   ========================================= */
-
-const initialDashboardData: DashboardData = {
-  departmentAnalytics: departmentMockData,
-  licenseAnalytics: licenseAnalyticsMockData,
-  employeeAnalytics: employeeAnalyticsMockData,
-  surfaceAnalytics: surfaceAnalyticsMockData,
-  reportYear: 2025,
-  isIllustrative: true,
-
-  /* =================================
-     KPI Metrics
-     ================================= */
-
-  totalWorkforce: 1047,
-  copilotUsers: 766,
-  paidCopilotSeats: 27,
-  inactiveLicenses: null,
-  potentialMonthlySavings: null,
-  teamsPremiumAssigned: 55,
-  teamsPremiumProcured: 66,
-
-  /* =================================
-     AI Usage Trend
-     ================================= */
-
-  usageTrend: [
-    { month: "Jan", users: 280 },
-    { month: "Feb", users: 320 },
-    { month: "Mar", users: 370 },
-    { month: "Apr", users: 405 },
-    { month: "May", users: 470 },
-    { month: "Jun", users: 550 },
-    { month: "Jul", users: 590 },
-    { month: "Aug", users: 610 },
-    { month: "Sep", users: 650 },
-    { month: "Oct", users: 670 },
-    { month: "Nov", users: 715 },
-    { month: "Dec", users: 766 },
-  ],
-
-  /* =================================
-     Overall AI Usage Mix
-     ================================= */
-
-  usageMix: [
-    {
-      name: "Copilot Chat (Free)",
-      value: 56,
-      color: "#087F5B",
-    },
-    {
-      name: "M365 Copilot (Paid)",
-      value: 21,
-      color: "#2563EB",
-    },
-    {
-      name: "Teams Premium",
-      value: 18,
-      color: "#7048D7",
-    },
-    {
-      name: "Other AI Surfaces",
-      value: 5,
-      color: "#94A3B8",
-    },
-  ],
-
-  /* =================================
-     Engagement Segments
-     ================================= */
-
-  engagementSegments: [
-    {
-      id: "power-users",
-      label: "Power Users (≥ 20 days)",
-      percentage: 28,
-      color: "#087F5B",
-    },
-    {
-      id: "active-users",
-      label: "Active Users (10–19 days)",
-      percentage: 34,
-      color: "#1683DC",
-    },
-    {
-      id: "occasional-users",
-      label: "Occasional Users (1–9 days)",
-      percentage: 29,
-      color: "#7048D7",
-    },
-    {
-      id: "inactive-users",
-      label: "Inactive (0 days)",
-      percentage: 9,
-      color: "#94A3B8",
-    },
-  ],
-
-  /* =================================
-     License Utilization
-     ================================= */
-
- 
-licenses: [
-  {
-    id: "m365-copilot",
-    name: "Microsoft 365 Copilot",
-    assigned: 24,
-    procured: 24,
-    color: "#0E7078",
-  },
-  {
-    id: "copilot-sales",
-    name: "Copilot for Sales",
-    assigned: 3,
-    procured: 3,
-    color: "#0E7078",
-  },
-  {
-    id: "copilot-service",
-    name: "Copilot for Service",
-    assigned: 0,
-    procured: 2,
-    color: "#0E7078",
-  },
-  {
-    id: "teams-premium",
-    name: "Teams Premium",
-    assigned: 55,
-    procured: 66,
-    color: "#0E7078",
-  },
-  {
-    id: "copilot-chat",
-    name: "Copilot Chat reach",
-    assigned: 766,
-    procured: 1047,
-    color: "#0E7078",
-  },
-],
-
-
-  /* =================================
-     Platform Comparison
-
-     Illustrative active-user values.
-     Replace with verified usage metrics
-     from the backend.
-     ================================= */
-
-  platformUsage: [
-    {
-      id: "copilot-any",
-      name: "Copilot (Any)",
-      users: 766,
-      color: "#16A34A",
-    },
-    {
-      id: "copilot-free",
-      name: "Copilot Chat",
-      users: 434,
-      color: "#2563EB",
-    },
-    {
-      id: "copilot-paid",
-      name: "M365 Copilot",
-      users: 27,
-      color: "#7048D7",
-    },
-    {
-      id: "teams-premium",
-      name: "Teams Premium",
-      users: 55,
-      color: "#F59E0B",
-    },
-  ],
-
-  /* =================================
-     Top Recommendations
-     ================================= */
-
-  recommendations: [
-    {
-      id: "rec-001",
-      title: "Optimize Teams Premium",
-      description:
-        "11 unassigned seats (66 procured, 55 assigned)",
-      category: "optimization",
-    },
-    {
-      id: "rec-002",
-      title: "Drive license adoption",
-      description:
-        "Increase active usage for paid Copilot seats",
-      category: "adoption",
-    },
-    {
-      id: "rec-003",
-      title: "Engage occasional users",
-      description:
-        "Convert to active users with targeted training",
-      category: "engagement",
-    },
-  ],
-};
-
-/* =========================================
-   Dashboard Component Props
+   No mock data.
+   No fabricated percentages.
+   No employee-level analytics.
    ========================================= */
 
 interface DashboardProps {
-  data?: DashboardData;
+  readonly access?: DashboardAccessOptions;
+}
+
+interface VisibleChart {
+  readonly id: string;
+  readonly content: ReactNode;
 }
 
 /* =========================================
-   Main Dashboard Component
+   SECTION 01 - Metric Formatting
+   ========================================= */
+
+const numberFormatter =
+  new Intl.NumberFormat("en-US");
+
+const percentageFormatter =
+  new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: 1,
+  });
+
+function formatCount(
+  metric?: DashboardMetric<number>,
+): string {
+  if (metric?.value == null) {
+    return "—";
+  }
+
+  return numberFormatter.format(metric.value);
+}
+
+function formatPercentage(
+  metric?: DashboardMetric<number>,
+): string {
+  if (metric?.value == null) {
+    return "—";
+  }
+
+  return `${percentageFormatter.format(
+    metric.value,
+  )}%`;
+}
+
+function formatSeatAllocation(
+  metric?: DashboardMetric<DashboardSeatAllocation>,
+): string {
+  if (metric?.value == null) {
+    return "—";
+  }
+
+  const { assigned, enabled } = metric.value;
+
+  return (
+    `${numberFormatter.format(assigned)} / ` +
+    numberFormatter.format(enabled)
+  );
+}
+
+function metricDescription<T>(
+  metric: DashboardMetric<T> | undefined,
+  availableDescription: string,
+  unavailableDescription: string,
+): string {
+  return metric?.value == null
+    ? unavailableDescription
+    : availableDescription;
+}
+
+/* =========================================
+   SECTION 02 - Reporting Information
+   ========================================= */
+
+function getReportingLabel(
+  data: DashboardAnalyticsViewModel | null,
+): string {
+  if (data === null) {
+    return "90-day reporting period";
+  }
+
+  const {
+    periodStart,
+    periodEnd,
+    reportRefreshDate,
+  } = data.reporting;
+
+  if (periodStart && periodEnd) {
+    return `${periodStart} to ${periodEnd}`;
+  }
+
+  if (reportRefreshDate) {
+    return `Report refreshed ${reportRefreshDate}`;
+  }
+
+  return "Reporting dates unavailable";
+}
+
+/* =========================================
+   SECTION 03 - Dashboard Status
+   ========================================= */
+
+function getDashboardStatusMessage(
+  status: DashboardSectionStatus,
+  data: DashboardAnalyticsViewModel | null,
+): string {
+  switch (status) {
+    case "disabled":
+      return (
+        "Live analytics are unavailable until " +
+        "authorized employee access is configured."
+      );
+
+    case "loading":
+      return "Loading dashboard analytics.";
+
+    case "error":
+      return (
+        "Dashboard analytics could not be retrieved. " +
+        "Please contact the application administrator " +
+        "if the problem persists."
+      );
+
+    case "success":
+      return data?.reporting.dataAvailable
+        ? "Analytics retrieved from the backend."
+        : "No approved analytics data is currently available.";
+
+    default:
+      return "Dashboard analytics unavailable.";
+  }
+}
+
+/* =========================================
+   SECTION 04 - Section Status
+   ========================================= */
+
+function resolveSectionStatus(
+  dashboardStatus: DashboardSectionStatus,
+  sectionStatus: DashboardSectionStatus,
+): DashboardSectionStatus {
+  return dashboardStatus === "success"
+    ? sectionStatus
+    : dashboardStatus;
+}
+
+/* =========================================
+   SECTION 05 - Chart Availability Helpers
+
+   These helpers inspect mapped report
+   availability without inventing metrics.
+
+   Existing chart mappers remain responsible
+   for validating the analytics data.
+   ========================================= */
+
+function isAvailableReport(
+  report: unknown,
+): boolean {
+  if (
+    report === null ||
+    report === undefined ||
+    typeof report !== "object"
+  ) {
+    return false;
+  }
+
+  const value =
+    report as Record<string, unknown>;
+
+  if (
+    value.dataAvailable === false ||
+    value.data_available === false ||
+    value.isAvailable === false ||
+    value.available === false
+  ) {
+    return false;
+  }
+
+  if (
+    typeof value.unavailableReason === "string" &&
+    value.unavailableReason.trim().length > 0
+  ) {
+    return false;
+  }
+
+  if (
+    typeof value.unavailable_reason === "string" &&
+    value.unavailable_reason.trim().length > 0
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function hasChartItems(
+  items: readonly unknown[],
+  unavailableReason: string | null,
+): boolean {
+  return (
+    items.length > 0 &&
+    unavailableReason === null
+  );
+}
+
+/* =========================================
+   SECTION 06 - Main Dashboard
    ========================================= */
 
 export default function Dashboard({
-  data = initialDashboardData,
+  access,
 }: DashboardProps) {
+  const dashboard = useDashboardData(access);
 
-  /* =================================
-     Dashboard Date Range State
+  const data = dashboard.data;
 
-     Uses layout state when available.
-     Local state provides a fallback.
-     ================================= */
+  const kpis = data?.kpis;
 
-  const outletContext =
-    useOutletContext<DashboardOutletContext | undefined>();
+  const reportingLabel =
+    getReportingLabel(data);
 
-  const [localDateRange, setLocalDateRange] =
-    useState<DateRange>("30d");
-
-  const hasSharedDateRange =
-    outletContext?.dateRange !== undefined &&
-    typeof outletContext?.onDateRangeChange === "function";
-
-  const dateRange = hasSharedDateRange
-    ? outletContext!.dateRange!
-    : localDateRange;
-
-  /* Date Range Change Handler */
-
-  const handleDateRangeChange = (
-    range: DateRange
-  ) => {
-    setLocalDateRange(range);
-
-    outletContext?.onDateRangeChange?.(range);
-  };
-
-  /* =================================
-     Export Report Handler
-
-     Uses backend/layout export when available.
-     Otherwise exports the displayed data
-     as a JSON report.
-     ================================= */
-
-  const handleExportReport = () => {
-    if (outletContext?.onExport) {
-      outletContext.onExport();
-      return;
-    }
-
-    const report = {
-      application: "AI Usage Pulse",
-      exportedAt: new Date().toISOString(),
-      reportYear: data.reportYear,
-      isIllustrative: data.isIllustrative,
+  const statusMessage =
+    getDashboardStatusMessage(
+      dashboard.status,
       data,
-    };
-
-    const file = new Blob(
-      [JSON.stringify(report, null, 2)],
-      {
-        type: "application/json",
-      }
     );
 
-    const url = URL.createObjectURL(file);
+  const successfulData =
+    dashboard.status === "success"
+      ? data
+      : null;
 
-    const link = document.createElement("a");
+  /* =======================================
+     Product License Comparison
+     ======================================= */
 
-    link.href = url;
+  const productLicenseComparison =
+    mapProductLicenseComparison(
+      successfulData,
+    );
 
-    link.download =
-      `ai-usage-pulse-report-${data.reportYear}${
-        data.isIllustrative ? "-illustrative" : ""
-      }.json`;
+  /* =======================================
+     Organization License Inventory
+     ======================================= */
 
-    document.body.appendChild(link);
+  const licenseInventoryChart =
+    mapLicenseInventoryChart(
+      successfulData,
+    );
 
-    link.click();
+  /* =======================================
+     Department License Analytics
+     ======================================= */
 
-    document.body.removeChild(link);
+  const departmentLicenseStatus =
+    resolveSectionStatus(
+      dashboard.status,
+      dashboard.sections.departmentLicenses.status,
+    );
 
-    window.setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 1000);
-  };
+  const departmentLicenseChart =
+    mapDepartmentLicenseChart(
+      departmentLicenseStatus === "success"
+        ? successfulData
+        : null,
+    );
 
-  /* Dynamic KPI calculations */
-  const copilotLicenseIds = new Set([
-    "m365-copilot", "copilot-sales", "copilot-service",
-  ]);
-  const copilotLicenses = data.licenses.filter((item) =>
-    copilotLicenseIds.has(item.id)
+  const departmentAssignmentRate =
+    mapDepartmentAssignmentRate(
+      departmentLicenseStatus === "success"
+        ? successfulData
+        : null,
+    );
+
+  /* =======================================
+     Copilot Usage by Department
+     ======================================= */
+
+  const departmentUsageStatus =
+    resolveSectionStatus(
+      dashboard.status,
+      dashboard.sections.departments.status,
+    );
+
+  const departmentUsageChart =
+    mapDepartmentUsageChart(
+      departmentUsageStatus === "success"
+        ? successfulData
+        : null,
+    );
+
+  /* =======================================
+     Copilot Engagement
+     ======================================= */
+
+  const copilotEngagementOverview =
+    mapCopilotEngagementOverview(
+      successfulData,
+    );
+
+  const engagementChart =
+    mapEngagementChart(
+      successfulData,
+    );
+
+  /* =======================================
+     Copilot Chat Prompt Mix
+     ======================================= */
+
+  const promptMixChart =
+    mapPromptMixChart(
+      successfulData,
+    );
+
+  /* =======================================
+     Copilot Application Usage
+     ======================================= */
+
+  const applicationUsageChart =
+    mapApplicationUsageChart(
+      successfulData,
+    );
+
+  /* =======================================
+     Historical Copilot Trends
+     ======================================= */
+
+  const historicalTrendStatus =
+    resolveSectionStatus(
+      dashboard.status,
+      dashboard.sections.trends.status,
+    );
+
+  const historicalTrendChart =
+    mapHistoricalTrendChart(
+      historicalTrendStatus === "success"
+        ? successfulData
+        : null,
+    );
+
+  const copilotAdoptionTrend =
+    mapCopilotAdoptionTrend(
+      historicalTrendStatus === "success"
+        ? successfulData
+        : null,
+    );
+
+  /* =======================================
+     SECTION 07 - Chart Visibility
+
+     Only available charts are added to
+     the responsive dashboard grid.
+
+     Genuine zero values remain valid.
+     ======================================= */
+
+  const visibleCharts: VisibleChart[] = [];
+
+  if (dashboard.status === "success") {
+    /* Historical Copilot Usage Trend */
+
+    if (
+      historicalTrendStatus === "success" &&
+      hasChartItems(
+        historicalTrendChart.items,
+        historicalTrendChart.unavailableReason,
+      )
+    ) {
+      visibleCharts.push({
+        id: "historical-usage-trend",
+
+        content: (
+          <UsageTrendChart
+            mode="historical"
+            data={historicalTrendChart.items}
+            reportRefreshDate={
+              historicalTrendChart.reportRefreshDate
+            }
+            periodStart={
+              historicalTrendChart.periodStart
+            }
+            periodEnd={
+              historicalTrendChart.periodEnd
+            }
+            unavailableReason={null}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Chat Prompt Mix */
+
+    if (
+      promptMixChart.unavailableReason === null &&
+      isAvailableReport(promptMixChart.report)
+    ) {
+      visibleCharts.push({
+        id: "copilot-prompt-mix",
+
+        content: (
+          <UsageMixChart
+            reportMode={true}
+            report={promptMixChart.report}
+            isLoading={false}
+            unavailableReason={undefined}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Engagement Segments */
+
+    if (
+      engagementChart.unavailableReason === null &&
+      isAvailableReport(engagementChart.report)
+    ) {
+      visibleCharts.push({
+        id: "copilot-engagement",
+
+        content: (
+          <EngagementChart
+            reportMode={true}
+            report={engagementChart.report}
+            isLoading={false}
+            unavailableReason={undefined}
+          />
+        ),
+      });
+    }
+
+    /* License Utilization */
+
+    if (
+      hasChartItems(
+        licenseInventoryChart.items,
+        licenseInventoryChart.unavailableReason,
+      )
+    ) {
+      visibleCharts.push({
+        id: "license-utilization",
+
+        content: (
+          <LicenseUtilization
+            data={licenseInventoryChart.items}
+            snapshotDate={
+              licenseInventoryChart.snapshotDate
+            }
+            inventoryMode={true}
+            isLoading={false}
+            unavailableReason={undefined}
+          />
+        ),
+      });
+    }
+
+    /* Product License Comparison */
+
+    if (
+      isAvailableReport(
+        productLicenseComparison,
+      )
+    ) {
+      visibleCharts.push({
+        id: "product-license-comparison",
+
+        content: (
+          <ProductLicenseComparisonChart
+            report={productLicenseComparison}
+            isLoading={false}
+          />
+        ),
+      });
+    }
+
+    /* Department Assignment Rate */
+
+    if (
+      departmentLicenseStatus === "success" &&
+      isAvailableReport(
+        departmentAssignmentRate,
+      )
+    ) {
+      visibleCharts.push({
+        id: "department-assignment-rate",
+
+        content: (
+          <DepartmentAssignmentRateChart
+            report={departmentAssignmentRate}
+            isLoading={false}
+          />
+        ),
+      });
+    }
+
+    /* Department License Inventory */
+
+    if (
+      departmentLicenseStatus === "success" &&
+      hasChartItems(
+        departmentLicenseChart.items,
+        departmentLicenseChart.unavailableReason,
+      )
+    ) {
+      visibleCharts.push({
+        id: "department-license-inventory",
+
+        content: (
+          <DepartmentLicenseChart
+            inventoryMode={true}
+            data={departmentLicenseChart.items}
+            snapshotDate={
+              departmentLicenseChart.snapshotDate
+            }
+            isLoading={false}
+            unavailableReason={undefined}
+          />
+        ),
+      });
+    }
+
+    /* License Availability */
+
+    if (
+      isAvailableReport(
+        productLicenseComparison,
+      )
+    ) {
+      visibleCharts.push({
+        id: "license-availability",
+
+        content: (
+          <LicenseAvailabilityChart
+            report={productLicenseComparison}
+            isLoading={false}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Application Usage */
+
+    if (
+      hasChartItems(
+        applicationUsageChart.items,
+        applicationUsageChart.unavailableReason,
+      )
+    ) {
+      visibleCharts.push({
+        id: "copilot-application-usage",
+
+        content: (
+          <CopilotApplicationUsageChart
+            data={applicationUsageChart.items}
+            reportRefreshDate={
+              applicationUsageChart.reportRefreshDate
+            }
+            unavailableReason={null}
+            isLoading={false}
+            isIllustrative={false}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Engagement Overview */
+
+    if (
+      isAvailableReport(
+        copilotEngagementOverview,
+      )
+    ) {
+      visibleCharts.push({
+        id: "copilot-engagement-overview",
+
+        content: (
+          <CopilotEngagementOverviewChart
+            report={copilotEngagementOverview}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Adoption Trend */
+
+    if (
+      historicalTrendStatus === "success" &&
+      isAvailableReport(
+        copilotAdoptionTrend,
+      )
+    ) {
+      visibleCharts.push({
+        id: "copilot-adoption-trend",
+
+        content: (
+          <CopilotAdoptionTrendChart
+            data={copilotAdoptionTrend}
+            isLoading={false}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Usage by Department */
+
+    if (
+      departmentUsageStatus === "success" &&
+      hasChartItems(
+        departmentUsageChart.items,
+        departmentUsageChart.unavailableReason,
+      )
+    ) {
+      visibleCharts.push({
+        id: "copilot-usage-by-department",
+
+        content: (
+          <div className="min-w-0">
+            <DepartmentAdoptionChart
+              data={departmentUsageChart.items}
+              isIllustrative={false}
+            />
+
+            <div
+              className="
+                mt-2 space-y-1 px-2
+                text-[11px] text-slate-500
+              "
+            >
+              <p>
+                Reporting period:{" "}
+                {departmentUsageChart.periodStart}
+                {" to "}
+                {departmentUsageChart.periodEnd}
+              </p>
+
+              <p>
+                Usage represents active Copilot
+                users as a percentage of reported
+                users, not the complete
+                departmental workforce.
+              </p>
+
+              {departmentUsageChart.hasUnavailableDepartments && (
+                <p role="status">
+                  Some department usage metrics
+                  are unavailable or privacy-suppressed
+                  and have been omitted.
+                </p>
+              )}
+            </div>
+          </div>
+        ),
+      });
+    }
+  }
+
+  /* =======================================
+     SECTION 08 - Secondary Request Status
+     ======================================= */
+
+  const failedSections = [
+    {
+      name: "Historical analytics",
+      state: dashboard.sections.trends,
+    },
+    {
+      name: "Department usage",
+      state: dashboard.sections.departments,
+    },
+    {
+      name: "Department license analytics",
+      state: dashboard.sections.departmentLicenses,
+    },
+  ].filter(
+    (section) =>
+      section.state.status === "error",
   );
-  const totalCopilotLicenses = copilotLicenses.length > 0
-    ? copilotLicenses.reduce((sum, item) => sum + item.procured, 0)
-    : "—";
 
-  const adoptionRate = data.totalWorkforce > 0
-    ? `${Math.round(data.copilotUsers / data.totalWorkforce * 100)}%`
-    : "—";
-
-  const teamsPremiumUtilization = data.teamsPremiumProcured > 0
-    ? `${Math.round(data.teamsPremiumAssigned / data.teamsPremiumProcured * 100)}%`
-    : "—";
-
-  const monthlySavings = data.potentialMonthlySavings == null
-    ? "—"
-    : new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 0,
-      }).format(data.potentialMonthlySavings);
+  /* =======================================
+     SECTION 09 - Dashboard Rendering
+     ======================================= */
 
   return (
     <div
@@ -469,10 +758,12 @@ export default function Dashboard({
         @container mx-auto w-full min-w-0
         max-w-[1920px] space-y-6 pb-6
       "
+      aria-busy={
+        dashboard.status === "loading" ||
+        dashboard.isFetching
+      }
     >
-      {/* =================================
-          SECTION 01 - Dashboard Heading
-          ================================= */}
+      {/* Dashboard Heading */}
 
       <section
         className="
@@ -482,14 +773,11 @@ export default function Dashboard({
           @min-[850px]:justify-between
         "
       >
-        {/* =================================
-            Application Name and Description
-            ================================= */}
-
-        <div className="flex min-w-0 items-center gap-3">
-
-          {/* Application Icon */}
-
+        <div
+          className="
+            flex min-w-0 items-center gap-3
+          "
+        >
           <div
             className="
               flex h-11 w-11 shrink-0
@@ -501,13 +789,11 @@ export default function Dashboard({
             <LayoutGrid
               size={23}
               strokeWidth={2.2}
+              aria-hidden="true"
             />
           </div>
 
-          {/* Application Details */}
-
           <div className="min-w-0">
-
             <h1
               className="
                 text-2xl font-bold
@@ -532,9 +818,7 @@ export default function Dashboard({
           </div>
         </div>
 
-        {/* =================================
-            Dashboard Controls
-            ================================= */}
+        {/* Dashboard Controls */}
 
         <div
           className="
@@ -542,20 +826,12 @@ export default function Dashboard({
             items-center gap-3
           "
         >
-
-          {/* Date Range Filter */}
-
           <div
             className="
               relative flex h-9
-              items-center
-              rounded-lg
+              items-center rounded-lg
               border border-[#D7E0ED]
               bg-white shadow-sm
-              transition-colors
-              hover:border-slate-400
-              focus-within:ring-2
-              focus-within:ring-blue-500/30
             "
           >
             <CalendarDays
@@ -565,39 +841,27 @@ export default function Dashboard({
                 absolute left-3
                 text-slate-500
               "
+              aria-hidden="true"
             />
 
             <select
-              value={dateRange}
-              onChange={(event) =>
-                handleDateRangeChange(
-                  event.target.value as DateRange
-                )
-              }
-              aria-label="Select date range"
-              title={
-                data.isIllustrative
-                  ? "Preview date range. Live filtering is not connected."
-                  : "Select reporting period"
-              }
+              value="90d"
+              disabled
+              aria-label="Reporting period"
+              title="The backend currently supports a rolling 90-day report."
               className="
-                h-full cursor-pointer
-                appearance-none
+                h-full appearance-none
                 rounded-lg bg-transparent
                 pl-9 pr-9
                 text-[13px] font-medium
                 text-slate-700
-                focus:outline-none
+                disabled:cursor-default
+                disabled:opacity-100
               "
             >
-              {dateRangeOptions.map((option) => (
-                <option
-                  key={option.value}
-                  value={option.value}
-                >
-                  {option.label}
-                </option>
-              ))}
+              <option value="90d">
+                Last 90 days
+              </option>
             </select>
 
             <ChevronDown
@@ -607,20 +871,17 @@ export default function Dashboard({
                 absolute right-3
                 text-slate-500
               "
+              aria-hidden="true"
             />
           </div>
 
-          {/* Export Report Button */}
+          {/* Export requires separate authorization */}
 
           <button
             type="button"
-            onClick={handleExportReport}
+            disabled
             aria-label="Export report"
-            title={
-              outletContext?.onExport
-                ? "Export report"
-                : "Export displayed data as JSON"
-            }
+            title="Report export is not yet available."
             className="
               flex h-9 shrink-0
               items-center justify-center
@@ -628,18 +889,15 @@ export default function Dashboard({
               bg-[#2563EB]
               px-4 text-[13px]
               font-medium text-white
-              shadow-sm transition-colors
-              hover:bg-[#1D4ED8]
-              active:bg-[#1E40AF]
-              focus-visible:outline-none
-              focus-visible:ring-2
-              focus-visible:ring-blue-500
-              focus-visible:ring-offset-2
+              shadow-sm
+              disabled:cursor-not-allowed
+              disabled:opacity-50
             "
           >
             <Download
               size={15}
               strokeWidth={2}
+              aria-hidden="true"
             />
 
             <span>Export Report</span>
@@ -647,269 +905,302 @@ export default function Dashboard({
         </div>
       </section>
 
-      {/* Illustrative Data Indicator */}
+      {/* ===================================
+          SECTION 10 - Reporting Status
+          =================================== */}
 
-      {data.isIllustrative && (
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+      <div
+        className="
+          space-y-2 text-[11px]
+          text-slate-500
+        "
+        role="status"
+        aria-live="polite"
+      >
+        <div className="flex items-center gap-2">
+          <span
+            className={
+              dashboard.status === "success" &&
+              data?.reporting.dataAvailable
+                ? "h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                : "h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+            }
+          />
 
-          <span>
-            Illustrative data · {data.reportYear} ·
-            Date filtering not connected
-          </span>
+          <span>{reportingLabel}</span>
         </div>
-      )}
 
-      {/* SECTION 02 - Overview Dashboard KPI Cards */}
-      <section aria-label="Overview dashboard KPI cards" className="space-y-3">
-        <h2 className="text-[18px] font-bold tracking-tight text-[#0F172A]">
+        <p>{statusMessage}</p>
+
+        {dashboard.isFetching && (
+          <p>Retrieving analytics...</p>
+        )}
+
+        {dashboard.status === "error" &&
+          dashboard.error?.requestId && (
+            <p>
+              Request reference:{" "}
+              {dashboard.error.requestId}
+            </p>
+          )}
+
+        {dashboard.status === "success" &&
+          failedSections.map((section) => (
+            <p key={section.name}>
+              {section.name} could not be retrieved.
+            </p>
+          ))}
+      </div>
+
+      {/* ===================================
+          SECTION 11 - Overview KPI Cards
+          =================================== */}
+
+      <section
+        aria-label="Overview dashboard KPI cards"
+        className="space-y-3"
+      >
+        <h2
+          className="
+            text-[18px] font-bold
+            tracking-tight text-[#0F172A]
+          "
+        >
           Overview Dashboard KPI Cards
         </h2>
-        <div className="grid grid-cols-1 gap-4 @min-[440px]:grid-cols-2 @min-[850px]:grid-cols-4">
+
+        <div
+          className="
+            grid grid-cols-1 gap-4
+            @min-[440px]:grid-cols-2
+            @min-[850px]:grid-cols-4
+          "
+        >
           <StatCard
-            value={data.totalWorkforce}
-            title="Total Employees"
-            description="(Workforce in scope)"
+            value={formatCount(
+              kpis?.reportedCopilotUsers,
+            )}
+            title="Reported Copilot Users"
+            description={metricDescription(
+              kpis?.reportedCopilotUsers,
+              "(Reported population)",
+              "(Reporting data unavailable)",
+            )}
             icon={UsersRound}
             variant="green"
           />
 
           <StatCard
-            value={totalCopilotLicenses}
+            value={formatCount(
+              kpis?.copilotLicenses,
+            )}
             title="Copilot Licenses"
-            description="(Procured licenses)"
+            description={metricDescription(
+              kpis?.copilotLicenses,
+              "(Enabled paid Copilot seats)",
+              "(License data unavailable)",
+            )}
             icon={Award}
             variant="blue"
           />
 
           <StatCard
-            value={data.copilotUsers}
-            title="Active AI Users"
-            description="(Any Copilot activity)"
+            value={formatCount(
+              kpis?.activeAiUsers,
+            )}
+            title="Active Copilot Users"
+            description={metricDescription(
+              kpis?.activeAiUsers,
+              "(Reported Copilot active users)",
+              "(Activity data unavailable)",
+            )}
             icon={MessagesSquare}
             variant="purple"
           />
 
           <StatCard
-            value={adoptionRate}
-            title="AI Adoption Rate"
-            description="(Copilot workforce reach)"
+            value={formatPercentage(
+              kpis?.reportedCopilotAdoption,
+            )}
+            title="Reported Copilot Adoption"
+            description={metricDescription(
+              kpis?.reportedCopilotAdoption,
+              "(Active / Reported users)",
+              "(Adoption data unavailable)",
+            )}
             icon={TrendingUp}
             variant="green"
           />
 
           <StatCard
-            value={data.inactiveLicenses ?? "—"}
-            title="Inactive Licenses"
-            description={data.inactiveLicenses == null ? "(Awaiting verified data)" : "(Licenses without activity)"}
-            icon={UserX}
+            value={formatCount(
+              kpis?.availableCopilotSeats,
+            )}
+            title="Available Copilot Seats"
+            description={metricDescription(
+              kpis?.availableCopilotSeats,
+              "(Unallocated enabled seats)",
+              "(License data unavailable)",
+            )}
+            icon={Ticket}
             variant="purple"
           />
 
           <StatCard
-            value={monthlySavings}
-            title="Potential Monthly Savings"
-            description={data.potentialMonthlySavings == null ? "(Awaiting cost data)" : "(Estimated monthly savings)"}
-            icon={Wallet}
+            value={formatCount(
+              kpis?.totalCopilotPrompts,
+            )}
+            title="Total Copilot Prompts"
+            description={metricDescription(
+              kpis?.totalCopilotPrompts,
+              "(Reported 90-day prompts)",
+              "(Prompt data unavailable)",
+            )}
+            icon={MessagesSquare}
             variant="green"
           />
 
           <StatCard
-            value={`${data.teamsPremiumAssigned} / ${data.teamsPremiumProcured}`}
+            value={formatSeatAllocation(
+              kpis?.teamsPremiumSeats,
+            )}
             title="Teams Premium Seats"
-            description="(Assigned / Procured)"
+            description={metricDescription(
+              kpis?.teamsPremiumSeats,
+              "(Consumed / Enabled)",
+              "(License data unavailable)",
+            )}
             icon={Users}
             variant="indigo"
           />
 
           <StatCard
-            value={teamsPremiumUtilization}
-            title="Teams Premium Utilization"
-            description="(Seat allocation rate)"
+            value={formatPercentage(
+              kpis?.teamsPremiumUtilization,
+            )}
+            title="Teams Premium Allocation"
+            description={metricDescription(
+              kpis?.teamsPremiumUtilization,
+              "(Seat allocation rate)",
+              "(Allocation data unavailable)",
+            )}
             icon={PieChart}
             variant="blue"
           />
-
         </div>
       </section>
 
-      {/* =================================
-          SECTION 03 - Primary Analytics
-          ================================= */}
+      {/* ===================================
+          SECTION 12 - Available Charts
 
-      <section
-        aria-label="AI usage charts"
-        className="
-          grid grid-cols-1
-          items-stretch gap-6
-          @min-[850px]:grid-cols-[1.1fr_1fr]
-        "
-      >
+          Hidden charts do not occupy space.
+          The last chart spans both columns
+          when the number of charts is odd.
+          =================================== */}
 
-        {/* AI Usage Trend */}
-
-        <div className="min-w-0">
-          <UsageTrendChart
-            data={data.usageTrend}
-            year={data.reportYear}
-            isIllustrative={data.isIllustrative}
-          />
-        </div>
-
-        {/* Overall AI Usage Mix */}
-
-        <div className="min-w-0">
-          <UsageMixChart
-            data={data.usageMix}
-            totalUsers={data.copilotUsers}
-            isIllustrative={data.isIllustrative}
-          />
-        </div>
-      </section>
-
-      {/* =================================
-          SECTION 04 - Additional Analytics
-          ================================= */}
-
-      <section
-        aria-label="Engagement and license analytics"
-        className="
-          grid grid-cols-1
-          items-stretch gap-5
-          @min-[650px]:grid-cols-2
-          @min-[1000px]:grid-cols-[1.15fr_1fr_1.05fr]
-        "
-      >
-
-        {/* Engagement Segments */}
-
-        <div className="min-w-0">
-          <EngagementChart
-            data={data.engagementSegments}
-            isIllustrative={data.isIllustrative}
-          />
-        </div>
-
-        {/* License Utilization */}
-
-        <div className="min-w-0">
-          <LicenseUtilization
-            data={data.licenses}
-          />
-        </div>
-
-        {/* Platform Comparison */}
-
-        <div
+      {visibleCharts.length > 0 && (
+        <section
+          aria-label="Available analytics charts"
           className="
-            min-w-0
-            @min-[650px]:col-span-2
-            @min-[1000px]:col-span-1
+            grid grid-cols-1
+            items-stretch gap-5
+            @min-[850px]:grid-cols-2
           "
         >
-          <BarChart
-            data={data.platformUsage}
-            isIllustrative={data.isIllustrative}
-          />
-        </div>
-      </section>
+          {visibleCharts.map((chart, index) => {
+            const isLastUnpairedChart =
+              visibleCharts.length % 2 !== 0 &&
+              index === visibleCharts.length - 1;
 
-      {/* SECTION 05 - Department Analytics */}
-      <section
-        aria-label="Department analytics"
-        className="grid grid-cols-1 items-stretch gap-5 @min-[850px]:grid-cols-2"
-      >
-        <div className="min-w-0">
-          <DepartmentAdoptionChart
-            data={data.departmentAnalytics?.adoption ?? []}
-            isIllustrative={data.departmentAnalytics?.isIllustrative ?? data.isIllustrative}
-          />
-        </div>
-        <div className="min-w-0">
-          <DepartmentLicenseChart
-            data={data.departmentAnalytics?.licenses ?? []}
-            isIllustrative={data.departmentAnalytics?.isIllustrative ?? data.isIllustrative}
-          />
-        </div>
-      </section>
+            return (
+              <div
+                key={chart.id}
+                className={
+                  "min-w-0 [&>section]:h-full " +
+                  (
+                    isLastUnpairedChart
+                      ? "@min-[850px]:col-span-2"
+                      : ""
+                  )
+                }
+              >
+                {chart.content}
+              </div>
+            );
+          })}
+        </section>
+      )}
 
-      {/* SECTION 06 - License Activity and Cost Optimization */}
-      <section
-        aria-label="License activity and cost optimization"
-        className="grid grid-cols-1 items-stretch gap-5 @min-[850px]:grid-cols-2"
-      >
-        <div className="min-w-0">
-          <LicenseUtilizationDonutChart
-            data={data.licenseAnalytics?.utilization ?? null}
-            isIllustrative={data.licenseAnalytics?.isIllustrative ?? data.isIllustrative}
-          />
-        </div>
-        <div className="min-w-0">
-          <LicenseCostOptimizationChart
-            data={data.licenseAnalytics?.costOptimization ?? []}
-            currency={data.licenseAnalytics?.currency ?? "USD"}
-            isIllustrative={data.licenseAnalytics?.isIllustrative ?? data.isIllustrative}
-          />
-        </div>
-      </section>
-      {/* SECTION 07 - Application Usage and Employee Engagement */}
-      <section
-        aria-label="Application usage and employee engagement"
-        className="
-          grid grid-cols-1 items-stretch gap-5
-          @min-[1000px]:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]        "
-      >
-        <div className="min-w-0">
-          <CopilotApplicationUsageChart
-            data={data.employeeAnalytics?.applicationUsage ?? []}
-            isIllustrative={
-              data.employeeAnalytics?.isIllustrative ?? data.isIllustrative
-            }
-          />
-        </div>
+      {/* ===================================
+          SECTION 13 - Source Limitations
+          =================================== */}
 
-        <div className="min-w-0">
-          <EmployeeEngagementChart
-            data={data.employeeAnalytics?.engagementDistribution ?? []}
-            isIllustrative={
-              data.employeeAnalytics?.isIllustrative ?? data.isIllustrative
-            }
-          />
-        </div>
-      </section>
+      {data &&
+        data.reporting.sourceLimitations.length > 0 && (
+          <section
+            aria-label="Analytics source limitations"
+            className="
+              rounded-xl border
+              border-[#E2E8F0]
+              bg-white p-5 shadow-sm
+            "
+          >
+            <h2
+              className="
+                text-sm font-semibold
+                text-slate-700
+              "
+            >
+              Data Source Limitations
+            </h2>
 
-      {/* SECTION 08 - User Prompt and Surface Activity Analytics */}
-      <section
-        aria-label="User prompt and surface activity analytics"
-        className="
-          grid grid-cols-1 items-stretch gap-5
-          @min-[1000px]:grid-cols-[minmax(0,25fr)_minmax(0,65fr)]
-        "
-      >
-        <div className="min-w-0">
-          <Top15UsersChart
-            data={data.surfaceAnalytics?.topUsersByPrompts ?? []}
-            periodLabel={
-              data.surfaceAnalytics?.reportingPeriod.label
-              ?? "Selected reporting period"
-            }
-            isIllustrative={
-              data.surfaceAnalytics?.isIllustrative ?? data.isIllustrative
-            }
-          />
-        </div>
-
-        <div className="min-w-0">
-          <SurfaceActivityChart
-            data={data.surfaceAnalytics?.monthlyActivity ?? []}
-            surfaces={data.surfaceAnalytics?.surfaces ?? []}
-            year={data.surfaceAnalytics?.reportYear ?? data.reportYear}
-            isIllustrative={
-              data.surfaceAnalytics?.isIllustrative ?? data.isIllustrative
-            }
-          />
-        </div>
-      </section>
+            <ul
+              className="
+                mt-3 list-disc space-y-2
+                pl-5 text-xs leading-relaxed
+                text-slate-500
+              "
+            >
+              {data.reporting.sourceLimitations.map(
+                (limitation) => (
+                  <li key={limitation}>
+                    {limitation}
+                  </li>
+                ),
+              )}
+            </ul>
+          </section>
+        )}
     </div>
   );
 }
+
+/* =========================================
+   Security and Privacy Notes
+
+   - No automatic mock data fallback.
+   - No fabricated KPI values.
+   - No direct Microsoft Graph calls.
+   - No employee-level rankings.
+   - No unsupported reporting filters.
+   - No unauthorized report export.
+   - No assumed financial currency.
+   - No conversion of unavailable data to zero.
+   - No additional analytics API requests.
+   - No mixed-date license inventory.
+   - No reconstruction of suppressed metrics.
+   - No interpolation of missing observations.
+   - Genuine zero values remain valid.
+   - Unavailable chart panels are hidden.
+   - Available charts automatically reappear.
+   - Independent department request status.
+   - Independent historical request status.
+   - Backend privacy controls remain authoritative.
+
+   License Cost Optimization and Top 15 Users
+   by Prompts placeholder panels are excluded
+   from the current dashboard.
+
+   Production analytics require verified
+   employee authentication and authorization.
+   ========================================= */

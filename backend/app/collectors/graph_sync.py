@@ -18,6 +18,9 @@ from app.integrations.microsoft_graph_client import (
     MicrosoftGraphClient,
 )
 
+from app.integrations.copilot_trend_client import CopilotTrendClient
+from app.services.copilot_trend_sync import sync_copilot_usage_trend
+
 from app.services.microsoft_graph_sync import (
     sync_microsoft_graph,
 )
@@ -179,6 +182,9 @@ def _classify_error(
 def _initialize_graph_client():
 
     try:
+
+        if settings.GRAPH_HISTORICAL_SYNC_ENABLED is True:
+            return CopilotTrendClient()
 
         return MicrosoftGraphClient()
 
@@ -540,6 +546,18 @@ def _execute_sync(
                 client,
                 period,
             )
+
+            if (
+                live
+                and period == "D90"
+                and settings.GRAPH_HISTORICAL_SYNC_ENABLED is True
+            ):
+                with sync_db.begin():
+                    sync_copilot_usage_trend(
+                        sync_db,
+                        client,
+                        persist=True,
+                    )
 
             result_data = asdict(result)
 

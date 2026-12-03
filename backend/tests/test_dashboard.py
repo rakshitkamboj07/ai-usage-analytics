@@ -655,7 +655,7 @@ def test_dashboard_top_users_available(dashboard_client):
 # TEST 15: Top Users ranking and priority
 # ============================================================
 
-def test_dashboard_top_users_ranking_and_priority(dashboard_client):
+def test_dashboard_top_users_privacy_restriction(dashboard_client):
 
     client, test_session = dashboard_client
 
@@ -707,24 +707,20 @@ def test_dashboard_top_users_ranking_and_priority(dashboard_client):
 
     users = response.json()["users"]
 
-    assert len(users) == 3
+    assert users == []
 
-    assert users[0]["rank"] == 1
-    assert users[0]["display_name"] == "Employee A"
-    assert users[0]["department"] == "Engineering"
-    assert users[0]["total_prompts"] == 245
-    assert users[0]["prompts_chat_work"] == 200
-    assert users[0]["prompts_chat_web"] == 45
-    assert users[0]["active_days"] == 45
-    assert users[0]["priority"] == "High"
+    payload = response.json()
 
-    assert users[1]["rank"] == 2
-    assert users[1]["display_name"] == "Employee B"
-    assert users[1]["priority"] == "Medium"
+    assert payload["report_refresh_date"] is None
+    assert payload["limit"] == 10
 
-    assert users[2]["rank"] == 3
-    assert users[2]["display_name"] == "Employee C"
-    assert users[2]["priority"] == "Low"
+    assert any(
+        "Individual employee usage rankings are disabled" in limitation
+        for limitation in payload["source_limitations"]
+    )
+
+    for name in ("Employee A", "Employee B", "Employee C"):
+        assert name not in response.text
 
 
 # ============================================================
@@ -825,3 +821,53 @@ def test_demo_seed_command_refuses_production(monkeypatch):
         seed_demo_command.main()
 
     session_factory.begin.assert_not_called()
+
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_observed_application_api_release(
+    dashboard_client,
+    monkeypatch,
+    approved,
+):
+    client, test_session = dashboard_client
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED",
+        approved,
+    )
+
+    with test_session() as db:
+
+        aggregate = create_organization_aggregate(db)
+
+        aggregate.observed_app_active_users = {
+            "word_copilot": 25,
+            "excel_copilot": 20,
+            "powerpoint_copilot": None,
+        }
+
+        db.commit()
+
+    response = client.get(
+        "/api/v1/dashboard/overview"
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["data_available"] is True
+
+    if approved:
+
+        assert payload["observed_app_active_users"] == {
+            "word_copilot": 25,
+            "excel_copilot": 20,
+            "powerpoint_copilot": None,
+        }
+
+    else:
+
+        assert payload["observed_app_active_users"] == {}

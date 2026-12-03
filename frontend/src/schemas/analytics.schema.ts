@@ -1,0 +1,859 @@
+
+import { z } from "zod";
+
+/* =========================================
+   AI Usage Pulse - Runtime Analytics Schemas
+
+   Validates backend JSON responses before
+   they are consumed by the dashboard.
+
+   Source contracts:
+   - app/schemas/dashboard.py
+   - app/schemas/usage.py
+   - app/schemas/cost.py
+   - app/schemas/recommendation.py
+   ========================================= */
+
+/* =========================================
+   SECTION 01 - Shared Validators
+   ========================================= */
+
+const integerSchema = z
+  .number()
+  .int()
+  .min(Number.MIN_SAFE_INTEGER)
+  .max(Number.MAX_SAFE_INTEGER);
+
+const nonNegativeIntegerSchema =
+  integerSchema.min(0);
+
+const positiveIntegerSchema =
+  integerSchema.min(1);
+
+const nonNegativeNumberSchema = z
+  .number()
+  .finite()
+  .nonnegative();
+
+const percentageSchema = z
+  .number()
+  .finite()
+  .min(0)
+  .max(100);
+
+const nullableIntegerSchema =
+  nonNegativeIntegerSchema.nullable();
+
+const nullablePositiveIntegerSchema =
+  positiveIntegerSchema.nullable();
+
+const nullableNumberSchema =
+  nonNegativeNumberSchema.nullable();
+
+const isoDateSchema = z.iso.date();
+
+const nullableDateSchema =
+  isoDateSchema.nullable();
+
+/**
+ * Pydantic serializes Decimal values as
+ * strings by default.
+ *
+ * Accept finite, non-negative decimal
+ * representations without converting
+ * them to JavaScript floating-point values.
+ */
+const decimalStringSchema = z
+  .string()
+  .max(128)
+  .regex(
+    /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/,
+    "Invalid non-negative decimal value.",
+  );
+
+const nullableDecimalSchema =
+  decimalStringSchema.nullable();
+
+const currencySchema = z
+  .string()
+  .regex(/^[A-Z]{3}$/);
+
+const billingPeriodSchema = z.enum([
+  "monthly",
+  "annual",
+]);
+
+const sourceLimitationsSchema = z.array(
+  z.string(),
+);
+
+const applicationActiveUsersSchema = z.record(
+  z.string(),
+  nullableIntegerSchema,
+);
+
+/* =========================================
+   SECTION 02 - Dashboard Overview
+   ========================================= */
+
+export const licenseUtilizationSchema =
+  z.object({
+    tool_id: integerSchema,
+    tool_name: z.string(),
+    product_category: z.string(),
+
+    snapshot_date: isoDateSchema,
+
+    purchased_seats: nonNegativeIntegerSchema,
+    consumed_seats: nonNegativeIntegerSchema,
+
+    available_seats: nonNegativeIntegerSchema,
+    overallocated_seats:
+      nonNegativeIntegerSchema,
+
+    utilization_percent: nullableNumberSchema,
+  });
+
+export const dashboardOverviewSchema =
+  z.object({
+    period_start: nullableDateSchema,
+    period_end: nullableDateSchema,
+    period_code: z.string(),
+
+    report_refresh_date: nullableDateSchema,
+
+    headcount: nullableIntegerSchema,
+    reported_users: nullableIntegerSchema,
+    active_users: nullableIntegerSchema,
+
+    total_prompts: nullableIntegerSchema,
+    total_meetings: nullableIntegerSchema,
+
+    prompts_chat_work: nullableIntegerSchema,
+    prompts_chat_web: nullableIntegerSchema,
+
+    total_active_days: nullableIntegerSchema,
+
+    app_active_users:
+      applicationActiveUsersSchema,
+
+    observed_app_active_users:
+      applicationActiveUsersSchema.default({}),
+
+    license_utilization: z.array(
+      licenseUtilizationSchema,
+    ),
+
+    data_available: z.boolean(),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 03 - Dashboard Trends
+   ========================================= */
+
+export const dailyPromptTrendSchema =
+  z.object({
+    usage_date: isoDateSchema,
+
+    tool_id: integerSchema,
+    tool_name: z.string(),
+
+    prompts: nonNegativeIntegerSchema,
+  });
+
+export const copilotPeriodSummarySchema =
+  z.object({
+    report_refresh_date: isoDateSchema,
+
+    period_code: z.string(),
+
+    reported_users: nullableIntegerSchema,
+    prompts: nullableIntegerSchema,
+    active_users: nullableIntegerSchema,
+
+    total_active_days: nullableIntegerSchema,
+  });
+
+/**
+ * Historical organization-level observation.
+ *
+ * Preserve unavailable and privacy-suppressed
+ * active-user counts as null.
+ */
+export const copilotHistoricalObservationSchema =
+  z.object({
+    report_date: isoDateSchema,
+
+    active_users: nonNegativeIntegerSchema
+      .max(2_147_483_647)
+      .nullable(),
+
+    adoption_rate: percentageSchema
+      .nullable()
+      .default(null),
+  }).superRefine((observation, context) => {
+    if (
+      observation.active_users === null &&
+      observation.adoption_rate !== null
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Suppressed active-user observations must not expose adoption rates.",
+        path: ["adoption_rate"],
+      });
+    }
+  });
+
+/**
+ * Validate historical reporting windows
+ * independently of the D90 aggregate summary.
+ *
+ * Runtime validation does not authorize
+ * historical data release.
+ */
+export const copilotHistoricalTrendSchema =
+  z.object({
+    period_code: z.literal("D90"),
+
+    report_refresh_date: nullableDateSchema,
+
+    period_start: nullableDateSchema,
+    period_end: nullableDateSchema,
+
+    data_available: z.boolean(),
+
+    observations: z.array(
+      copilotHistoricalObservationSchema,
+    ).max(90),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  }).superRefine((snapshot, context) => {
+    const {
+      data_available,
+      report_refresh_date,
+      period_start,
+      period_end,
+      observations,
+    } = snapshot;
+
+    const reject = (
+      message: string,
+      path: (string | number)[],
+    ) => {
+      context.addIssue({
+        code: "custom",
+        message,
+        path,
+      });
+    };
+
+    // Unavailable historical data must not
+    // contain observations or snapshot dates.
+    if (!data_available) {
+      if (observations.length !== 0) {
+        reject(
+          "Unavailable historical data must not contain observations.",
+          ["observations"],
+        );
+      }
+
+      if (
+        report_refresh_date !== null ||
+        period_start !== null ||
+        period_end !== null
+      ) {
+        reject(
+          "Unavailable historical data must not contain snapshot dates.",
+          ["data_available"],
+        );
+      }
+
+      return;
+    }
+
+    // Available snapshots require a complete
+    // and independently defined reporting window.
+    if (
+      report_refresh_date === null ||
+      period_start === null ||
+      period_end === null
+    ) {
+      reject(
+        "Historical reporting dates are required.",
+        ["report_refresh_date"],
+      );
+
+      return;
+    }
+
+    if (
+      period_start > period_end ||
+      period_end > report_refresh_date
+    ) {
+      reject(
+        "Invalid historical reporting window.",
+        ["period_end"],
+      );
+    }
+
+    if (observations.length !== 90) {
+      reject(
+        "Expected exactly 90 historical observations.",
+        ["observations"],
+      );
+
+      return;
+    }
+
+    const dayMilliseconds = 86_400_000;
+
+    const startTimestamp = Date.parse(
+      `${period_start}T00:00:00Z`,
+    );
+
+    const endTimestamp = Date.parse(
+      `${period_end}T00:00:00Z`,
+    );
+
+    if (
+      !Number.isFinite(startTimestamp) ||
+      !Number.isFinite(endTimestamp) ||
+      endTimestamp - startTimestamp !==
+        89 * dayMilliseconds
+    ) {
+      reject(
+        "Historical reporting window must span 90 consecutive dates.",
+        ["period_end"],
+      );
+
+      return;
+    }
+
+    let availableObservationCount = 0;
+
+    for (
+      let index = 0;
+      index < observations.length;
+      index += 1
+    ) {
+      const observation = observations[index];
+
+      if (!observation) {
+        reject(
+          "Missing historical observation.",
+          ["observations", index],
+        );
+
+        continue;
+      }
+
+      const actualTimestamp = Date.parse(
+        `${observation.report_date}T00:00:00Z`,
+      );
+
+      const expectedTimestamp =
+        startTimestamp +
+        index * dayMilliseconds;
+
+      // Reject duplicate, unordered, missing
+      // and out-of-window reporting dates.
+      if (
+        actualTimestamp !== expectedTimestamp
+      ) {
+        reject(
+          "Historical observation date is inconsistent with the reporting window.",
+          [
+            "observations",
+            index,
+            "report_date",
+          ],
+        );
+      }
+
+      if (observation.active_users !== null) {
+        availableObservationCount += 1;
+      }
+    }
+
+    // A snapshot containing only suppressed
+    // observations must not claim availability.
+    if (availableObservationCount === 0) {
+      reject(
+        "No historical active-user observations are available.",
+        ["data_available"],
+      );
+    }
+  });
+
+export const dashboardTrendsSchema =
+  z.object({
+    period_start: nullableDateSchema,
+    period_end: nullableDateSchema,
+
+    daily_prompts: z.array(
+      dailyPromptTrendSchema,
+    ),
+
+    copilot_d90:
+      copilotPeriodSummarySchema.nullable(),
+
+    historical_copilot_trend:
+      copilotHistoricalTrendSchema,
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 04 - Department Usage
+   ========================================= */
+
+export const departmentUsageSchema =
+  z.object({
+    department: z.string(),
+
+    headcount: nullableIntegerSchema,
+    reported_users: nullableIntegerSchema,
+
+    daily_active_users: nullableIntegerSchema,
+    daily_prompts: nullableIntegerSchema,
+
+    copilot_active_users:
+      nullableIntegerSchema,
+
+    copilot_prompts: nullableIntegerSchema,
+
+    total_prompts: nullableIntegerSchema,
+
+    total_active_days: nullableIntegerSchema,
+  });
+
+export const departmentBreakdownSchema =
+  z.object({
+    period_start: nullableDateSchema,
+    period_end: nullableDateSchema,
+
+    report_refresh_date: nullableDateSchema,
+
+    departments: z.array(
+      departmentUsageSchema,
+    ),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 05 - Department License Analytics
+   ========================================= */
+
+export const departmentLicenseUsageSchema =
+  z.object({
+    department_id: integerSchema,
+    department: z.string(),
+
+    tool_id: integerSchema,
+    tool_name: z.string(),
+    product_category: z.string(),
+
+    snapshot_date: isoDateSchema,
+
+    directory_users: nonNegativeIntegerSchema,
+
+    assigned_seats: nonNegativeIntegerSchema,
+
+    assignment_percent:
+      percentageSchema.nullable(),
+  });
+
+export const departmentLicenseBreakdownSchema =
+  z.object({
+    departments: z.array(
+      departmentLicenseUsageSchema,
+    ),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 06 - Usage Analytics
+   ========================================= */
+
+export const usageSummarySchema =
+  z.object({
+    start_date: nullableDateSchema,
+    end_date: nullableDateSchema,
+
+    period_code: z.string(),
+
+    report_refresh_date: nullableDateSchema,
+
+    tool_id: nullablePositiveIntegerSchema,
+
+    department_id:
+      nullablePositiveIntegerSchema,
+
+    scope: z.string(),
+
+    reported_users: nullableIntegerSchema,
+    active_users: nullableIntegerSchema,
+
+    request_count: nullableIntegerSchema,
+
+    prompts_chat_work: nullableIntegerSchema,
+    prompts_chat_web: nullableIntegerSchema,
+
+    total_active_days: nullableIntegerSchema,
+
+    input_tokens: nullableIntegerSchema,
+    output_tokens: nullableIntegerSchema,
+
+    cost: nullableDecimalSchema,
+
+    app_active_users:
+      applicationActiveUsersSchema,
+
+    data_available: z.boolean(),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 07 - License Cost Analytics
+   ========================================= */
+
+export const licenseCostSummarySchema =
+  z.object({
+    tool_id: positiveIntegerSchema,
+
+    tool_name: z.string(),
+    product_category: z.string(),
+
+    snapshot_date: nullableDateSchema,
+
+    currency: currencySchema.nullable(),
+
+    billing_period:
+      billingPeriodSchema.nullable(),
+
+    unit_price: nullableDecimalSchema,
+
+    billable_seats: nullableIntegerSchema,
+    enabled_seats: nullableIntegerSchema,
+    consumed_seats: nullableIntegerSchema,
+
+    available_seats: nullableIntegerSchema,
+
+    overallocated_seats:
+      nullableIntegerSchema,
+
+    active_users: nullableIntegerSchema,
+
+    activity_period: z.string().nullable(),
+
+    utilization_percent:
+      nullableDecimalSchema,
+
+    billing_period_cost:
+      nullableDecimalSchema,
+
+    monthly_equivalent_cost:
+      nullableDecimalSchema,
+
+    annual_projected_cost:
+      nullableDecimalSchema,
+
+    assigned_license_cost:
+      nullableDecimalSchema,
+
+    unassigned_license_cost:
+      nullableDecimalSchema,
+
+    cost_per_active_user:
+      nullableDecimalSchema,
+
+    potential_monthly_savings:
+      nullableDecimalSchema,
+
+    potential_annual_savings:
+      nullableDecimalSchema,
+
+    realized_savings:
+      nullableDecimalSchema,
+
+    pricing_effective_from:
+      nullableDateSchema,
+
+    pricing_effective_to:
+      nullableDateSchema,
+
+    renewal_date: nullableDateSchema,
+
+    pricing_available: z.boolean(),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 08 - Currency Cost Summary
+   ========================================= */
+
+export const currencyCostSummarySchema =
+  z.object({
+    currency: currencySchema,
+
+    monthly_equivalent_cost:
+      nullableDecimalSchema,
+
+    annual_projected_cost:
+      nullableDecimalSchema,
+
+    potential_monthly_savings:
+      nullableDecimalSchema,
+
+    potential_annual_savings:
+      nullableDecimalSchema,
+
+    priced_tools: nonNegativeIntegerSchema,
+  });
+
+/* =========================================
+   SECTION 09 - Cost Overview
+   ========================================= */
+
+export const costOverviewSchema =
+  z.object({
+    as_of_date: isoDateSchema,
+
+    total_tools: nonNegativeIntegerSchema,
+    priced_tools: nonNegativeIntegerSchema,
+    unpriced_tools: nonNegativeIntegerSchema,
+
+    data_available: z.boolean(),
+    pricing_available: z.boolean(),
+    pricing_complete: z.boolean(),
+
+    currency_totals: z.array(
+      currencyCostSummarySchema,
+    ),
+
+    licenses: z.array(
+      licenseCostSummarySchema,
+    ),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 10 - Department Cost Analytics
+   ========================================= */
+
+export const departmentCostRecordSchema =
+  z.object({
+    department_id: positiveIntegerSchema,
+
+    department: z.string(),
+
+    tool_id: positiveIntegerSchema,
+    tool_name: z.string(),
+    product_category: z.string(),
+
+    snapshot_date: isoDateSchema,
+
+    currency: currencySchema.nullable(),
+
+    billing_period:
+      billingPeriodSchema.nullable(),
+
+    directory_users: nonNegativeIntegerSchema,
+
+    assigned_seats: nonNegativeIntegerSchema,
+
+    assignment_percent:
+      nullableDecimalSchema.refine(
+        (value) => {
+          if (value === null) {
+            return true;
+          }
+
+          const numericValue = Number(value);
+
+          return (
+            Number.isFinite(numericValue) &&
+            numericValue >= 0 &&
+            numericValue <= 100
+          );
+        },
+        {
+          message:
+            "Assignment percentage must be between 0 and 100.",
+        },
+      ),
+
+    allocated_monthly_cost:
+      nullableDecimalSchema,
+
+    allocated_annual_cost:
+      nullableDecimalSchema,
+
+    pricing_available: z.boolean(),
+  });
+
+export const departmentCostBreakdownSchema =
+  z.object({
+    as_of_date: isoDateSchema,
+
+    departments: z.array(
+      departmentCostRecordSchema,
+    ),
+
+    data_available: z.boolean(),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 11 - Recommendation Analytics
+   ========================================= */
+
+export const recommendationCategorySchema =
+  z.enum([
+    "license_optimization",
+    "adoption",
+    "data_quality",
+  ]);
+
+export const recommendationPrioritySchema =
+  z.enum([
+    "high",
+    "medium",
+    "low",
+  ]);
+
+const recommendationEvidenceValueSchema =
+  z.union([
+    z.number().finite(),
+    z.string(),
+    z.null(),
+  ]);
+
+export const recommendationSchema =
+  z.object({
+    code: z.string(),
+    title: z.string(),
+
+    category:
+      recommendationCategorySchema,
+
+    priority:
+      recommendationPrioritySchema,
+
+    rationale: z.string(),
+
+    recommended_action: z.string(),
+
+    tool_id: nullablePositiveIntegerSchema,
+
+    tool_name: z.string().nullable(),
+
+    affected_count: nullableIntegerSchema,
+
+    evidence: z.record(
+      z.string(),
+      recommendationEvidenceValueSchema,
+    ),
+  });
+
+export const recommendationReportSchema =
+  z.object({
+    start_date: nullableDateSchema,
+    end_date: nullableDateSchema,
+
+    period_code: z.literal("D90"),
+
+    report_refresh_date: nullableDateSchema,
+
+    license_snapshot_date:
+      nullableDateSchema,
+
+    data_available: z.boolean(),
+
+    recommendations: z.array(
+      recommendationSchema,
+    ),
+
+    source_limitations:
+      sourceLimitationsSchema,
+  });
+
+/* =========================================
+   SECTION 12 - Endpoint Schema Registry
+
+   Central mapping between supported
+   analytics endpoints and their runtime
+   response validators.
+   ========================================= */
+
+export const analyticsResponseSchemas =
+  Object.freeze({
+    "/dashboard/overview":
+      dashboardOverviewSchema,
+
+    "/dashboard/trends":
+      dashboardTrendsSchema,
+
+    "/dashboard/departments":
+      departmentBreakdownSchema,
+
+    "/dashboard/department-licenses":
+      departmentLicenseBreakdownSchema,
+
+    "/usage/summary":
+      usageSummarySchema,
+
+    "/cost/overview":
+      costOverviewSchema,
+
+    "/cost/departments":
+      departmentCostBreakdownSchema,
+
+    "/recommendations":
+      recommendationReportSchema,
+  });
+
+/* =========================================
+   Privacy and Validation Notes
+
+   - No automatic null-to-zero conversion.
+   - No automatic string-to-number coercion.
+   - Financial values remain decimal strings.
+   - Missing required response fields fail
+     validation.
+   - Unknown object fields are stripped.
+   - License utilization may exceed 100%.
+   - Department assignment cannot exceed
+     100%.
+   - Historical reporting windows are
+     validated independently.
+   - Historical observations must not be
+     summed into monthly unique users.
+   - Unavailable historical snapshots must
+     not contain observations.
+   - Employee-level leaderboard schemas
+     remain intentionally excluded.
+
+   Structural validation does not replace
+   backend authentication, authorization,
+   privacy enforcement or business-level
+   consistency checks.
+   ========================================= */

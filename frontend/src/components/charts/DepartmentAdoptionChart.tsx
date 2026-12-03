@@ -1,4 +1,3 @@
-
 import {
   BarChart,
   Bar,
@@ -7,7 +6,6 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  LabelList,
 } from "recharts";
 
 import type {
@@ -23,6 +21,19 @@ export default function DepartmentAdoptionChart({
   data,
   isIllustrative = false,
 }: DepartmentAdoptionChartProps) {
+
+  const chartData = data
+    .filter(
+      (item) =>
+        typeof item.adoptionRate === "number" &&
+        Number.isFinite(item.adoptionRate) &&
+        item.adoptionRate >= 0 &&
+        item.adoptionRate <= 100
+    )
+    .sort(
+      (a, b) => b.adoptionRate - a.adoptionRate
+    );
+
   return (
     <section
       className="
@@ -33,75 +44,106 @@ export default function DepartmentAdoptionChart({
     >
       {/* Chart Heading */}
 
-      <div className="mb-4 flex flex-wrap
-        items-start justify-between gap-2">
-
+      <div
+        className="
+          mb-4 flex flex-wrap
+          items-start justify-between gap-2
+        "
+      >
         <div>
           <h2 className="text-[15px] font-bold text-slate-900">
-            Department-wise AI Adoption
+            Copilot Usage by Department
           </h2>
 
           <p className="mt-1 text-xs text-slate-500">
-            AI adoption across departments
+            Active Copilot users as a percentage
+            of reported users
           </p>
         </div>
 
         {isIllustrative && (
-          <span className="
-            rounded-md border border-amber-200
-            bg-amber-50 px-2 py-1
-            text-[10px] font-medium text-amber-700
-          ">
+          <span
+            className="
+              rounded-md border border-amber-200
+              bg-amber-50 px-2 py-1
+              text-[10px] font-medium text-amber-700
+            "
+          >
             Illustrative
           </span>
         )}
       </div>
 
-      {/* Dynamic Horizontal Bar Chart */}
+      {/* Department Usage Chart */}
 
       <div
         className="w-full min-w-0"
         style={{
-          height: Math.max(240, data.length * 34 + 40),
+          height: Math.max(
+            280,
+            chartData.length * 44 + 40
+          ),
         }}
       >
-        {data.length === 0 ? (
-          <div className="flex h-full items-center
-            justify-center text-sm text-slate-500">
-            No department adoption data available.
+        {chartData.length === 0 ? (
+          <div
+            className="
+              flex h-full flex-col items-center
+              justify-center gap-2 px-6 text-center
+            "
+          >
+            <p className="text-sm font-medium text-slate-600">
+              Department usage data unavailable
+            </p>
+
+            <p className="max-w-sm text-xs text-slate-400">
+              Usage metrics may be unavailable from
+              the source or restricted under the
+              privacy policy.
+            </p>
           </div>
         ) : (
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+          >
             <BarChart
-              data={data}
+              data={chartData}
               layout="vertical"
               margin={{
                 top: 5,
-                right: 35,
-                left: 0,
+                right: 20,
+                left: 5,
                 bottom: 5,
               }}
             >
               <CartesianGrid
                 horizontal={false}
                 stroke="#E2E8F0"
+                strokeDasharray="3 3"
               />
 
               <XAxis
                 type="number"
                 domain={[0, 100]}
-                ticks={[0, 20, 40, 60, 80, 100]}
+                ticks={[0, 25, 50, 75, 100]}
                 tickFormatter={(value) => `${value}%`}
-                tick={{ fontSize: 10, fill: "#64748B" }}
-                axisLine={{ stroke: "#CBD5E1" }}
+                tick={{
+                  fontSize: 11,
+                  fill: "#64748B",
+                }}
+                axisLine={false}
                 tickLine={false}
               />
 
               <YAxis
                 type="category"
                 dataKey="department"
-                width={85}
-                tick={{ fontSize: 11, fill: "#475569" }}
+                width={110}
+                tick={{
+                  fontSize: 11,
+                  fill: "#475569",
+                }}
                 axisLine={false}
                 tickLine={false}
               />
@@ -109,8 +151,8 @@ export default function DepartmentAdoptionChart({
               <Tooltip
                 cursor={{ fill: "#F1F5F9" }}
                 formatter={(value) => [
-                  `${Number(value)}%`,
-                  "Adoption rate",
+                  `${Number(value).toFixed(1)}%`,
+                  "Copilot usage",
                 ]}
                 contentStyle={{
                   borderRadius: "8px",
@@ -121,23 +163,12 @@ export default function DepartmentAdoptionChart({
 
               <Bar
                 dataKey="adoptionRate"
-                name="Adoption Rate"
-                fill="#2563EB"
-                barSize={20}
-                radius={[0, 4, 4, 0]}
+                name="Copilot Usage"
+                fill="#60A5FA"
+                barSize={28}
+                radius={[5, 5, 5, 5]}
                 animationDuration={700}
-              >
-                <LabelList
-                  dataKey="adoptionRate"
-                  position="right"
-                  formatter={(value) => `${value}%`}
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    fill: "#334155",
-                  }}
-                />
-              </Bar>
+              />
             </BarChart>
           </ResponsiveContainer>
         )}

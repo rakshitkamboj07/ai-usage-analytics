@@ -1,8 +1,8 @@
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
-from typing import Literal
 
 
 class LicenseUtilization(BaseModel):
@@ -74,6 +74,13 @@ class DashboardOverview(BaseModel):
         default_factory=dict
     )
 
+    observed_app_active_users: dict[
+        str,
+        int | None,
+    ] = Field(
+        default_factory=dict
+    )
+
     license_utilization: list[LicenseUtilization] = Field(
         default_factory=list
     )
@@ -117,6 +124,61 @@ class CopilotPeriodSummary(BaseModel):
     )
 
 
+class CopilotHistoricalObservation(BaseModel):
+    """
+    Organization-level historical Copilot observation.
+
+    Missing or privacy-suppressed metrics remain null.
+    Observations must not be interpreted as monthly
+    unique active-user counts.
+    """
+
+    report_date: date
+
+    active_users: int | None = Field(
+        default=None,
+        ge=0,
+        le=2_147_483_647,
+        strict=True,
+    )
+
+
+    adoption_rate: float | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        allow_inf_nan=False,
+        strict=True,
+    )
+
+
+class CopilotHistoricalTrend(BaseModel):
+    """
+    Historical Copilot reporting snapshot.
+
+    Historical reporting dates are independent of
+    the existing Copilot D90 period summary.
+    """
+
+    period_code: Literal["D90"] = "D90"
+
+    report_refresh_date: date | None = None
+
+    period_start: date | None = None
+    period_end: date | None = None
+
+    data_available: bool = False
+
+    observations: list[CopilotHistoricalObservation] = Field(
+        default_factory=list,
+        max_length=90,
+    )
+
+    source_limitations: list[str] = Field(
+        default_factory=list
+    )
+
+
 class DashboardTrends(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
@@ -126,6 +188,10 @@ class DashboardTrends(BaseModel):
     )
 
     copilot_d90: CopilotPeriodSummary | None = None
+
+    historical_copilot_trend: CopilotHistoricalTrend = Field(
+        default_factory=CopilotHistoricalTrend
+    )
 
     source_limitations: list[str] = Field(
         default_factory=list
@@ -218,10 +284,6 @@ class DepartmentLicenseBreakdown(BaseModel):
     source_limitations: list[str] = Field(
         default_factory=list
     )
-
-
-
-from typing import Literal
 
 
 class DashboardTopUser(BaseModel):

@@ -1,0 +1,282 @@
+
+import secrets
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+import uvicorn
+
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+)
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db.session import get_db
+
+from app.schemas.dashboard import (
+    DashboardOverview,
+    DashboardTrends,
+    DepartmentBreakdown,
+    DepartmentLicenseBreakdown,
+)
+
+from app.services.dashboard import (
+    get_dashboard_overview,
+    get_dashboard_trends,
+    get_department_breakdown,
+    get_department_license_breakdown,
+)
+
+
+# ==========================================
+# Local preview configuration
+# ==========================================
+
+HOST = "127.0.0.1"
+PORT = 8001
+
+SESSION_DURATION_SECONDS = 30 * 60
+
+ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+# ==========================================
+# Local preview session
+# ==========================================
+
+@dataclass(frozen=True, slots=True)
+class PreviewSession:
+
+    token: str = field(repr=False)
+    expires_at: float
+
+    def is_expired(self) -> bool:
+
+        return time.monotonic() >= self.expires_at
+
+
+def create_preview_session() -> PreviewSession:
+
+    return PreviewSession(
+        token=secrets.token_urlsafe(48),
+        expires_at=(
+            time.monotonic()
+            + SESSION_DURATION_SECONDS
+        ),
+    )
+
+
+# ==========================================
+# Environment and privacy checks
+# ==========================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    if settings.ENVIRONMENT != "development":
+        raise RuntimeError(
+            "Local preview requires development mode."
+        )
+
+    if settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED is not True:
+        raise RuntimeError(
+            "Live analytics release is not approved."
+        )
+
+    session = create_preview_session()
+
+    app.state.preview_session = session
+
+    try:
+
+        print("\nLocal analytics preview is running.")
+        print("Access is restricted to localhost.")
+        print("Keep this session token private.")
+        print("Session validity: 30 minutes.")
+        print(f"Session token: {session.token}\n")
+
+        yield
+
+    finally:
+
+        app.state.preview_session = None
+
+
+# ==========================================
+# Separate local application
+# ==========================================
+
+app = FastAPI(
+    title="AI Usage Pulse - Local Preview",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET"],
+    allow_headers=["Authorization"],
+)
+
+
+# ==========================================
+# Response security
+# ==========================================
+
+@app.middleware("http")
+async def security_headers(
+    request: Request,
+    call_next,
+):
+
+    response = await call_next(request)
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+
+    return response
+
+
+# ==========================================
+# Local session authorization
+# ==========================================
+
+def require_preview_access(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        bearer_scheme
+    ),
+) -> None:
+
+    if settings.ENVIRONMENT != "development":
+        raise HTTPException(status_code=403)
+
+    if settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED is not True:
+        raise HTTPException(status_code=503)
+
+    if request.client is None:
+        raise HTTPException(status_code=403)
+
+    if request.client.host != HOST:
+        raise HTTPException(status_code=403)
+
+    if request.headers.get("host") != f"{HOST}:{PORT}":
+        raise HTTPException(status_code=403)
+
+    origin = request.headers.get("origin")
+
+    if origin is not None and origin not in ALLOWED_ORIGINS:
+        raise HTTPException(status_code=403)
+
+    session = getattr(
+        request.app.state,
+        "preview_session",
+        None,
+    )
+
+    if (
+        not isinstance(session, PreviewSession)
+        or session.is_expired()
+        or credentials is None
+        or not secrets.compare_digest(
+            credentials.credentials.encode("utf-8"),
+            session.token.encode("utf-8"),
+        )
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid, missing or expired preview session.",
+            headers={
+                "WWW-Authenticate": "Bearer",
+            },
+        )
+
+
+# ==========================================
+# Approved aggregate endpoints
+# ==========================================
+
+@app.get(
+    "/api/v1/dashboard/overview",
+    response_model=DashboardOverview,
+    dependencies=[Depends(require_preview_access)],
+)
+def dashboard_overview(
+    db: Session = Depends(get_db),
+) -> DashboardOverview:
+
+    return get_dashboard_overview(db)
+
+
+@app.get(
+    "/api/v1/dashboard/trends",
+    response_model=DashboardTrends,
+    dependencies=[Depends(require_preview_access)],
+)
+def dashboard_trends(
+    db: Session = Depends(get_db),
+) -> DashboardTrends:
+
+    return get_dashboard_trends(db)
+
+
+@app.get(
+    "/api/v1/dashboard/departments",
+    response_model=DepartmentBreakdown,
+    dependencies=[Depends(require_preview_access)],
+)
+def dashboard_departments(
+    db: Session = Depends(get_db),
+) -> DepartmentBreakdown:
+
+    return get_department_breakdown(db)
+
+
+@app.get(
+    "/api/v1/dashboard/department-licenses",
+    response_model=DepartmentLicenseBreakdown,
+    dependencies=[Depends(require_preview_access)],
+)
+def dashboard_department_licenses(
+    db: Session = Depends(get_db),
+) -> DepartmentLicenseBreakdown:
+
+    return get_department_license_breakdown(db)
+
+
+# ==========================================
+# Local execution only
+# ==========================================
+
+if __name__ == "__main__":
+
+    uvicorn.run(
+        app,
+        host=HOST,
+        port=PORT,
+        reload=False,
+        workers=1,
+        access_log=False,
+        proxy_headers=False,
+    )

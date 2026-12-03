@@ -16,7 +16,20 @@ export interface DashboardOutletContext {
   dateRange: DateRange;
 }
 
-export default function DashboardLayout() {
+interface MobileSidebarState {
+  pathname: string;
+  isOpen: boolean;
+}
+
+interface DashboardLayoutProps {
+  readonly onEndSession?: () => void;
+}
+
+export default function DashboardLayout({
+  onEndSession,
+}: DashboardLayoutProps) {
+  const location = useLocation();
+
   /* =========================================
      Layout State
      ========================================= */
@@ -25,15 +38,30 @@ export default function DashboardLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(false);
 
-  // Mobile sidebar state
-  const [mobileSidebarOpen, setMobileSidebarOpen] =
-    useState(false);
+  // Route-aware mobile sidebar state
+  const [mobileSidebar, setMobileSidebar] =
+    useState<MobileSidebarState>(() => ({
+      pathname: location.pathname,
+      isOpen: false,
+    }));
+
+  // Reset mobile navigation when the route changes.
+  // Updating the current component during render
+  // avoids a cascading effect-driven render.
+  if (mobileSidebar.pathname !== location.pathname) {
+    setMobileSidebar({
+      pathname: location.pathname,
+      isOpen: false,
+    });
+  }
+
+  const mobileSidebarOpen =
+    mobileSidebar.pathname === location.pathname &&
+    mobileSidebar.isOpen;
 
   // Global date range filter
   const [dateRange, setDateRange] =
     useState<DateRange>("30d");
-
-  const location = useLocation();
 
   /* =========================================
      Sidebar Event Handlers
@@ -46,30 +74,46 @@ export default function DashboardLayout() {
 
   // Toggle mobile sidebar
   const handleMobileSidebarToggle = () => {
-    setMobileSidebarOpen((previous) => !previous);
+    setMobileSidebar((previous) => ({
+      pathname: location.pathname,
+      isOpen:
+        previous.pathname === location.pathname
+          ? !previous.isOpen
+          : true,
+    }));
   };
 
   // Close mobile sidebar
   const handleMobileSidebarClose = () => {
-    setMobileSidebarOpen(false);
+    setMobileSidebar((previous) => {
+      if (!previous.isOpen) {
+        return previous;
+      }
+
+      return {
+        ...previous,
+        isOpen: false,
+      };
+    });
   };
 
   /* =========================================
      Layout Effects
      ========================================= */
 
-  // Close mobile sidebar after navigation
+  // Close mobile sidebar using Escape.
+  // This effect synchronizes with a browser event.
   useEffect(() => {
-    setMobileSidebarOpen(false);
-  }, [location.pathname]);
-
-  // Close mobile sidebar using Escape
-  useEffect(() => {
-    if (!mobileSidebarOpen) return;
+    if (!mobileSidebarOpen) {
+      return;
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMobileSidebarOpen(false);
+        setMobileSidebar((previous) => ({
+          ...previous,
+          isOpen: false,
+        }));
       }
     };
 
@@ -91,16 +135,13 @@ export default function DashboardLayout() {
     <div
       className="
         relative
-        flex h-dvh min-h-0 w-full
+        flex h-full min-h-0 w-full flex-1
         overflow-hidden
         bg-[#F4F7FB]
       "
     >
       {/* =================================
           SECTION 01 - Desktop Sidebar
-
-          Remains full-height regardless
-          of dashboard content length.
           ================================= */}
 
       <div
@@ -188,27 +229,19 @@ export default function DashboardLayout() {
           flex-col overflow-hidden
         "
       >
-        {/* =================================
-            Persistent Top Header
-
-            Header remains visible while
-            dashboard content is scrolling.
-            ================================= */}
+        {/* Persistent Top Header */}
 
         <div className="relative z-20 shrink-0">
           <Header
             dateRange={dateRange}
             onDateRangeChange={setDateRange}
             onMenuToggle={handleMobileSidebarToggle}
+            {...(onEndSession ? { onEndSession } : {})}
           />
         </div>
 
         {/* =================================
             SECTION 04 - Dashboard Content
-
-            Independently scrollable area.
-            Supports unlimited dashboard
-            sections and analytics charts.
             ================================= */}
 
         <main
@@ -233,15 +266,7 @@ export default function DashboardLayout() {
               p-4 sm:p-6 xl:p-8
             "
           >
-            {/* =================================
-                Dynamic Page Rendering
-
-                Global filters are passed to
-                child pages using Outlet context.
-
-                Future API requests can use
-                the selected date range.
-                ================================= */}
+            {/* Dynamic Page Rendering */}
 
             <Outlet
               context={

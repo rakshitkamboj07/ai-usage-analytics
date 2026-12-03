@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 
+from app.services.application_activity import (
+    calculate_observed_application_users,
+)
+
 from app.integrations.microsoft_graph_client import (
     MicrosoftGraphClient,
 )
@@ -257,6 +261,55 @@ def sync_microsoft_graph(
                 snapshot_date,
             )
         )
+
+        # Retain only the latest eligible observed D90 snapshot.
+        from sqlalchemy import update, null, select, func
+
+        observed_release_approved = (
+            settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED
+            and settings.PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED
+        )
+
+        if not observed_release_approved:
+
+            db.execute(
+                update(CopilotUsageAggregate)
+                .where(
+                    CopilotUsageAggregate.observed_app_active_users
+                    .is_not(None)
+                )
+                .values(observed_app_active_users=null())
+            )
+
+        elif period_code == "D90":
+
+            latest_refresh = db.scalar(
+                select(
+                    func.max(
+                        CopilotUsageAggregate.report_refresh_date
+                    )
+                ).where(
+                    CopilotUsageAggregate.scope == "organization",
+                    CopilotUsageAggregate.period_code == "D90",
+                )
+            )
+
+            if (
+                latest_refresh is not None
+                and refresh_date < latest_refresh
+            ):
+                raise GraphSyncError(
+                    "Older D90 report cannot replace the latest snapshot."
+                )
+
+            db.execute(
+                update(CopilotUsageAggregate)
+                .where(
+                    CopilotUsageAggregate.observed_app_active_users
+                    .is_not(None)
+                )
+                .values(observed_app_active_users=null())
+            )
 
         # Replace department aggregates for the same
         # reporting window to prevent stale results.
@@ -550,6 +603,16 @@ def _save_copilot_aggregate(
 
     app_active_users = {}
 
+    observed_app_active_users = None
+
+    if (
+        scope == "organization"
+        and period_code == "D90"
+        and settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED
+        and settings.PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED
+    ):
+        observed_app_active_users = {}
+
     for app_name, column in (
         _APP_ACTIVITY_COLUMNS.items()
     ):
@@ -567,6 +630,64 @@ def _save_copilot_aggregate(
             _parse_date(row.get(column))
             for row in rows
         ]
+
+        if observed_app_active_users is not None:
+
+            try:
+                observed_app_active_users[app_name] = (
+                    calculate_observed_application_users(
+                        activity_dates,
+                        window_start=window_start,
+                        window_end=refresh_date,
+                        minimum_group_size=max(
+                            10,
+                            settings.PRIVACY_MIN_GROUP_SIZE,
+                        ),
+                        overall_active_users=active_users,
+                    )
+                )
+
+            except ValueError:
+                raise GraphSyncError(
+                    "Invalid observed application aggregate."
+                ) from None
+
+        # Observed activity calculation is restricted
+        # to organization-level D90 aggregates.
+        # Keep incomplete live metrics suppressed
+        # until the revised release policy is approved.
+
+        if (
+            scope == "organization"
+            and period_code == "D90"
+            and all(
+                activity_date is not None
+                for activity_date in activity_dates
+            )
+        ):
+
+            try:
+
+                app_active_users[app_name] = (
+                    calculate_observed_application_users(
+                        activity_dates,
+                        window_start=window_start,
+                        window_end=refresh_date,
+                        minimum_group_size=max(
+                            10,
+                            settings.PRIVACY_MIN_GROUP_SIZE,
+                        ),
+                        overall_active_users=active_users,
+                    )
+                )
+
+            except ValueError:
+
+                raise GraphSyncError(
+                    "Invalid application activity aggregate."
+                ) from None
+
+            continue
 
         # Blank activity dates are treated as
         # unavailable rather than confirmed zero.
@@ -608,6 +729,7 @@ def _save_copilot_aggregate(
         "reported_users": len(rows),
         "active_users": active_users,
         "app_active_users": app_active_users,
+        "observed_app_active_users": observed_app_active_users,
         **metrics,
     }
 

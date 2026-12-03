@@ -1,29 +1,16 @@
 
-import { Menu } from "lucide-react";
-
+import { Menu, LogOut } from "lucide-react";
 import { useLocation } from "react-router-dom";
 
 import {
   getNavigationItemByPath,
 } from "../../config/navigation";
 
-/* =========================================
-   AI Usage Pulse - Header Component
-   Infocepts Standard Dashboard Layout
-   ========================================= */
-
 export type DateRange =
   | "7d"
   | "30d"
   | "90d"
   | "12m";
-
-/* =========================================
-   Header Props
-
-   Existing interfaces are preserved for
-   DashboardLayout and future integration.
-   ========================================= */
 
 interface HeaderProps {
   dateRange: DateRange;
@@ -32,22 +19,18 @@ interface HeaderProps {
   onMenuToggle?: () => void;
   onNotificationsClick?: () => void;
   onProfileClick?: () => void;
+  onEndSession?: () => void;
 }
-
-/* =========================================
-   Header Component
-   ========================================= */
 
 export default function Header({
   onMenuToggle,
   onProfileClick,
+  onEndSession,
 }: HeaderProps) {
   const location = useLocation();
 
-  /* Dynamic page title based on current route */
-
   const currentPage = getNavigationItemByPath(
-    location.pathname
+    location.pathname,
   );
 
   const pageTitle =
@@ -57,26 +40,13 @@ export default function Header({
     <header
       className="
         sticky top-0 z-30
-        flex h-[40px] w-full shrink-0
-        items-center justify-between
-        gap-3
+        flex h-12 w-full shrink-0
+        items-center justify-between gap-3
         border-b border-[#E2E8F0]
-        bg-white
-        px-4 sm:px-5
+        bg-white px-4 sm:px-5
       "
     >
-      {/* =================================
-          Left Section
-          ================================= */}
-
-      <div
-        className="
-          flex min-w-0 flex-1
-          items-center gap-2
-        "
-      >
-        {/* Mobile Navigation Toggle */}
-
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         <button
           type="button"
           onClick={onMenuToggle}
@@ -85,44 +55,39 @@ export default function Header({
           className="
             flex h-7 w-7 shrink-0
             items-center justify-center
-            rounded-md
-            text-slate-600
-            transition-colors
+            rounded-md text-slate-600
             hover:bg-slate-100
-            disabled:opacity-50
-            lg:hidden
+            disabled:opacity-50 lg:hidden
           "
         >
           <Menu size={17} />
         </button>
 
-        {/* Dynamic Page Title */}
+        <span
+          className="
+            shrink-0 text-sm font-bold
+            italic tracking-wide text-[#0F172A]
+          "
+        >
+          INFOCEPTS
+        </span>
+
+        <div
+          className="h-5 w-px shrink-0 bg-slate-200"
+          aria-hidden="true"
+        />
 
         <h1
           className="
-            truncate
-            text-[13px]
-            font-medium
-            leading-none
-            text-[#334155]
+            truncate text-[13px]
+            font-medium text-[#334155]
           "
         >
           {pageTitle}
         </h1>
       </div>
 
-      {/* =================================
-          Right Section
-          ================================= */}
-
-      <div
-        className="
-          flex shrink-0
-          items-center
-        "
-      >
-        {/* User Profile */}
-
+      <div className="flex shrink-0 items-center gap-3">
         <button
           type="button"
           onClick={onProfileClick}
@@ -130,44 +95,52 @@ export default function Header({
           aria-label="User profile"
           className="
             flex items-center gap-2
-            rounded-md
-            px-1.5 py-1
-            transition-colors
+            rounded-md px-1.5 py-1
             enabled:hover:bg-slate-50
-            focus-visible:outline
             focus-visible:outline-2
             focus-visible:outline-teal-600
           "
         >
-          {/* User Avatar */}
-
           <div
             className="
-              flex h-6 w-6 shrink-0
+              flex h-7 w-7 shrink-0
               items-center justify-center
-              rounded-full
-              bg-[#DCEFEB]
-              text-[10px]
-              font-semibold
+              rounded-full bg-[#DCEFEB]
+              text-[10px] font-semibold
               text-[#397C70]
             "
           >
-            AD
+            U
           </div>
 
-          {/* Username */}
-
-          <span
-            className="
-              text-xs
-              font-medium
-              leading-none
-              text-[#334155]
-            "
-          >
-            admin
+          <span className="hidden text-xs font-medium text-[#334155] sm:inline">
+            {onEndSession ? "Preview user" : "User"}
           </span>
         </button>
+
+        {onEndSession && (
+          <button
+            type="button"
+            onClick={onEndSession}
+            aria-label="End local preview session"
+            title="End local preview session"
+            className="
+              flex items-center gap-2
+              rounded-md border border-slate-200
+              px-2 py-1.5 text-xs
+              font-medium text-slate-600
+              hover:bg-slate-100
+              focus-visible:outline-2
+              focus-visible:outline-teal-600
+            "
+          >
+            <LogOut size={15} />
+
+            <span className="hidden sm:inline">
+              End Session
+            </span>
+          </button>
+        )}
       </div>
     </header>
   );

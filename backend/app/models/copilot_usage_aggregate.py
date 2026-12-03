@@ -123,3 +123,12 @@ class CopilotUsageAggregate(Base):
             nullable=False,
         )
     )
+
+    # Organization-level observed application counts.
+    # No employee identifiers or individual activity dates.
+    observed_app_active_users: Mapped[dict[str, int | None] | None] = (
+        mapped_column(
+            JSON,
+            nullable=True,
+        )
+    )
