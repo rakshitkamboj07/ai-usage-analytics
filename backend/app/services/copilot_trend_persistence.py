@@ -12,6 +12,7 @@ from app.services.copilot_trend_sync import (
     prepare_copilot_trend_records,
     CopilotTrendSyncError,
     _historical_prompt_persistence_allowed,
+    _historical_prompt_independent_release_allowed,
     _minimum_group_size,
 )
 
@@ -137,10 +138,13 @@ def _validate_historical_prompts(
     """
     Validate approved organization-level prompt counts.
 
+    Independent prompt persistence requires explicit
+    approval covering small-group aggregate disclosure.
+
     Contributor dominance cannot independently
     be verified from the aggregate Graph report.
 
-    Metric-specific approval is therefore mandatory.
+    Active-user privacy protections remain unchanged.
     """
 
     prompts = record["prompts_submitted"]
@@ -167,6 +171,59 @@ def _validate_historical_prompts(
     enabled_users = record["enabled_users"]
     active_users = record["active_users"]
 
+    # Validate any available population counts.
+    if enabled_users is not None:
+
+        if (
+            type(enabled_users) is not int
+            or enabled_users < minimum
+            or enabled_users > _MAX_INTEGER
+        ):
+            raise CopilotTrendSyncError(
+                "Invalid historical enabled population."
+            )
+
+    if active_users is not None:
+
+        if (
+            type(active_users) is not int
+            or active_users < 0
+            or active_users > _MAX_INTEGER
+        ):
+            raise CopilotTrendSyncError(
+                "Invalid historical active population."
+            )
+
+        if (
+            enabled_users is None
+            or active_users > enabled_users
+        ):
+            raise CopilotTrendSyncError(
+                "Inconsistent historical prompt population."
+            )
+
+        if 0 < active_users < minimum:
+            raise CopilotTrendSyncError(
+                "Historical active population requires suppression."
+            )
+
+        inactive_users = enabled_users - active_users
+
+        if 0 < inactive_users < minimum:
+            raise CopilotTrendSyncError(
+                "Historical prompt population requires suppression."
+            )
+
+    # Independently approved organization-level prompt
+    # totals may be stored when active-user counts
+    # have been suppressed.
+    #
+    # This exception does not permit retaining
+    # unsuppressed small active-user counts.
+    if _historical_prompt_independent_release_allowed():
+        return
+
+    # Default privacy behavior remains unchanged.
     if (
         enabled_users is None
         or active_users is None
@@ -175,18 +232,6 @@ def _validate_historical_prompts(
     ):
         raise CopilotTrendSyncError(
             "Historical prompt population is insufficient."
-        )
-
-    if active_users > enabled_users:
-        raise CopilotTrendSyncError(
-            "Inconsistent historical prompt population."
-        )
-
-    inactive_users = enabled_users - active_users
-
-    if 0 < inactive_users < minimum:
-        raise CopilotTrendSyncError(
-            "Historical prompt population requires suppression."
         )
 
 
@@ -274,6 +319,15 @@ def _validate_snapshot(
         enabled_users = record["enabled_users"]
         active_users = record["active_users"]
 
+        # Independently enforce population privacy,
+        # regardless of whether prompts are available.
+        if enabled_users is not None:
+
+            if enabled_users < minimum:
+                raise CopilotTrendSyncError(
+                    "Historical enabled population requires suppression."
+                )
+
         if active_users is not None:
 
             if (
@@ -282,6 +336,18 @@ def _validate_snapshot(
             ):
                 raise CopilotTrendSyncError(
                     "Inconsistent historical user counts."
+                )
+
+            if 0 < active_users < minimum:
+                raise CopilotTrendSyncError(
+                    "Historical active population requires suppression."
+                )
+
+            inactive_users = enabled_users - active_users
+
+            if 0 < inactive_users < minimum:
+                raise CopilotTrendSyncError(
+                    "Historical inactive population requires suppression."
                 )
 
         _validate_historical_prompts(
@@ -431,6 +497,9 @@ def persist_copilot_trend(
     Only approved organization-level metrics
     are retained.
 
+    Independent prompt persistence does not
+    authorize releasing suppressed user counts.
+
     Transaction ownership remains with the
     Graph synchronization coordinator.
     """
@@ -444,6 +513,12 @@ def persist_copilot_trend(
     prompts_approved = (
         _historical_prompt_persistence_allowed()
     )
+
+    independent_prompts_approved = (
+        _historical_prompt_independent_release_allowed()
+    )
+
+    minimum = _minimum_group_size()
 
     for record in records:
 
@@ -460,7 +535,18 @@ def persist_copilot_trend(
         # Never retain historical prompts
         # without metric-specific approval.
         if not prompts_approved:
+
             record["prompts_submitted"] = None
+
+        elif not independent_prompts_approved:
+
+            active_users = record["active_users"]
+
+            if (
+                active_users is None
+                or active_users < minimum
+            ):
+                record["prompts_submitted"] = None
 
     return _replace_snapshot(
         db,

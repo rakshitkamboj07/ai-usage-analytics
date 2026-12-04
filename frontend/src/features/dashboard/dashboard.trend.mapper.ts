@@ -17,6 +17,10 @@ import {
    No employee-level analytics.
    ========================================= */
 
+/* =========================================
+   Historical Active-User Trend Types
+   ========================================= */
+
 export interface HistoricalTrendPoint {
   readonly date: string;
   readonly users: number | null;
@@ -42,13 +46,39 @@ export interface HistoricalTrendChartData {
 
 export interface EngagementIntensityPoint {
   readonly date: string;
-
   readonly intensity: number | null;
 }
 
 export interface EngagementIntensityChartData {
   readonly items:
     readonly EngagementIntensityPoint[];
+
+  readonly reportRefreshDate: string | null;
+
+  readonly periodStart: string | null;
+  readonly periodEnd: string | null;
+
+  readonly availableObservations: number;
+  readonly unavailableObservations: number;
+
+  readonly unavailableReason: string | null;
+
+  readonly sourceLimitations:
+    readonly string[];
+}
+
+/* =========================================
+   Prompt Volume Trend Types
+   ========================================= */
+
+export interface PromptVolumePoint {
+  readonly date: string;
+  readonly prompts: number | null;
+}
+
+export interface PromptVolumeChartData {
+  readonly items:
+    readonly PromptVolumePoint[];
 
   readonly reportRefreshDate: string | null;
 
@@ -96,6 +126,31 @@ function unavailableEngagementIntensity(
   reason: string,
   sourceLimitations: readonly string[] = [],
 ): EngagementIntensityChartData {
+  return {
+    items: [],
+
+    reportRefreshDate: null,
+
+    periodStart: null,
+    periodEnd: null,
+
+    availableObservations: 0,
+    unavailableObservations: 0,
+
+    unavailableReason: reason,
+
+    sourceLimitations,
+  };
+}
+
+/* =========================================
+   Unavailable Prompt Volume State
+   ========================================= */
+
+function unavailablePromptVolume(
+  reason: string,
+  sourceLimitations: readonly string[] = [],
+): PromptVolumeChartData {
   return {
     items: [],
 
@@ -249,11 +304,6 @@ export function mapEngagementIntensityTrend(
     );
   }
 
-  /*
-   * Both backend availability indicators
-   * must explicitly permit chart rendering.
-   */
-
   if (
     !snapshot.prompts_data_available ||
     !snapshot.engagement_intensity_available
@@ -284,9 +334,7 @@ export function mapEngagementIntensityTrend(
 
     /*
      * Preserve the backend-calculated value.
-     *
-     * Never calculate intensity independently
-     * from suppressed or missing observations.
+     * Never reconstruct suppressed values.
      */
 
     if (
@@ -314,11 +362,6 @@ export function mapEngagementIntensityTrend(
       intensity,
     });
   }
-
-  /*
-   * Do not render a chart containing only
-   * unavailable or suppressed observations.
-   */
 
   if (availableObservations === 0) {
     return unavailableEngagementIntensity(
@@ -351,10 +394,144 @@ export function mapEngagementIntensityTrend(
 }
 
 /* =========================================
+   Historical Prompt Volume Trend Mapping
+   ========================================= */
+
+export function mapPromptVolumeTrend(
+  dashboard: DashboardAnalyticsViewModel | null,
+): PromptVolumeChartData {
+
+  if (dashboard === null) {
+    return unavailablePromptVolume(
+      "Copilot prompt volume analytics are currently unavailable.",
+    );
+  }
+
+  if (dashboard.trends === null) {
+    return unavailablePromptVolume(
+      "Historical Copilot analytics have not been retrieved.",
+    );
+  }
+
+  const result =
+    copilotHistoricalTrendSchema.safeParse(
+      dashboard.trends.historical_copilot_trend,
+    );
+
+  if (!result.success) {
+    return unavailablePromptVolume(
+      "Historical Copilot reporting contains inconsistent records.",
+    );
+  }
+
+  const snapshot = result.data;
+
+  if (!snapshot.data_available) {
+    return unavailablePromptVolume(
+      "Historical Copilot observations are currently unavailable.",
+      snapshot.source_limitations,
+    );
+  }
+
+  /*
+   * Prompt availability must be explicitly
+   * confirmed by the backend response.
+   */
+
+  if (!snapshot.prompts_data_available) {
+    return unavailablePromptVolume(
+      "Historical prompt volume is unavailable or not approved for release.",
+      snapshot.source_limitations,
+    );
+  }
+
+  const items: PromptVolumePoint[] = [];
+
+  let availableObservations = 0;
+  let unavailableObservations = 0;
+
+  for (const observation of snapshot.observations) {
+
+    const backendPrompts =
+      observation.prompts_submitted;
+
+    let prompts: number | null = null;
+
+    /*
+     * Display only validated organization-level
+     * prompt counts released by the backend.
+     *
+     * Prompt totals may be independently released
+     * under the approved backend privacy exception.
+     *
+     * Active-user availability is not required
+     * for displaying an already released prompt total.
+     *
+     * Preserve genuine zero values.
+     * Never reconstruct suppressed counts.
+     */
+
+    if (
+      backendPrompts !== null &&
+      Number.isSafeInteger(backendPrompts) &&
+      backendPrompts >= 0
+    ) {
+      prompts = backendPrompts;
+    }
+
+    if (prompts === null) {
+      unavailableObservations += 1;
+    } else {
+      availableObservations += 1;
+    }
+
+    items.push({
+      date: observation.report_date,
+      prompts,
+    });
+  }
+
+  /*
+   * Do not display an entirely unavailable
+   * or privacy-suppressed chart.
+   */
+
+  if (availableObservations === 0) {
+    return unavailablePromptVolume(
+      "No releasable historical prompt volume observations are available.",
+      snapshot.source_limitations,
+    );
+  }
+
+  return {
+    items,
+
+    reportRefreshDate:
+      snapshot.report_refresh_date,
+
+    periodStart:
+      snapshot.period_start,
+
+    periodEnd:
+      snapshot.period_end,
+
+    availableObservations,
+
+    unavailableObservations,
+
+    unavailableReason: null,
+
+    sourceLimitations:
+      snapshot.source_limitations,
+  };
+}
+
+/* =========================================
    Data Integrity Notes
 
    - Preserve original reporting dates.
    - Preserve unavailable values as null.
+   - Preserve confirmed zero values.
    - Never fabricate historical observations.
    - Never interpolate suppressed values.
    - Never convert missing values to zero.
@@ -362,6 +539,9 @@ export function mapEngagementIntensityTrend(
      unique active-user counts.
    - Never independently calculate
      engagement intensity in the frontend.
+   - Never reconstruct missing prompt counts.
+   - Display independently released prompt
+     totals only when provided by the backend.
    - Historical reporting windows remain
      independent of the D90 summary.
    - No mutation of backend responses.

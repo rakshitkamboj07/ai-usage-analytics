@@ -183,6 +183,10 @@ export const copilotPeriodSummarySchema =
  * Preserve unavailable and privacy-suppressed
  * metrics as null.
  *
+ * Organization-level prompt totals may be
+ * released independently by the backend
+ * under an approved privacy exception.
+ *
  * Engagement intensity is calculated by
  * the backend, not the frontend.
  */
@@ -225,6 +229,22 @@ export const copilotHistoricalObservationSchema =
     };
 
     /*
+     * Positive active-user counts below the
+     * minimum display threshold are prohibited.
+     */
+
+    if (
+      active_users !== null &&
+      active_users > 0 &&
+      active_users < 10
+    ) {
+      reject(
+        "Historical active-user counts require privacy suppression.",
+        ["active_users"],
+      );
+    }
+
+    /*
      * Suppressed active-user observations
      * must not expose derived adoption rates.
      */
@@ -240,28 +260,30 @@ export const copilotHistoricalObservationSchema =
     }
 
     /*
-     * Historical prompt and intensity
-     * observations require an eligible
-     * active-user population.
+     * Organization-level prompt totals may
+     * be available independently of active
+     * population counts.
+     *
+     * Release authorization remains entirely
+     * the responsibility of the backend.
+     */
+
+    /*
+     * Engagement intensity still requires
+     * an eligible active-user population.
      */
 
     if (
-      active_users === null ||
-      active_users < 10
+      (
+        active_users === null ||
+        active_users < 10
+      ) &&
+      engagement_intensity !== null
     ) {
-      if (prompts_submitted !== null) {
-        reject(
-          "Historical prompts require an eligible active-user population.",
-          ["prompts_submitted"],
-        );
-      }
-
-      if (engagement_intensity !== null) {
-        reject(
-          "Engagement intensity requires an eligible active-user population.",
-          ["engagement_intensity"],
-        );
-      }
+      reject(
+        "Engagement intensity requires an eligible active-user population.",
+        ["engagement_intensity"],
+      );
     }
 
     /*
@@ -299,6 +321,9 @@ export const copilotHistoricalObservationSchema =
 /**
  * Validate historical reporting windows
  * independently of the D90 aggregate summary.
+ *
+ * Active-user and prompt availability
+ * are evaluated independently.
  *
  * Runtime validation does not authorize
  * historical data release.
@@ -518,14 +543,20 @@ export const copilotHistoricalTrendSchema =
     }
 
     /*
-     * A snapshot containing only suppressed
-     * active-user observations must not
-     * claim availability.
+     * Historical snapshots may contain
+     * approved prompt totals independently
+     * of active-user observations.
+     *
+     * At least one supported historical
+     * metric must be available.
      */
 
-    if (availableObservationCount === 0) {
+    if (
+      availableObservationCount === 0 &&
+      availablePromptCount === 0
+    ) {
       reject(
-        "No historical active-user observations are available.",
+        "No releasable historical observations are available.",
         ["data_available"],
       );
     }

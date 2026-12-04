@@ -319,6 +319,12 @@ def _get_historical_copilot_trend(
         for control in prompt_release_controls
     )
 
+    independent_prompts_approved = (
+        prompts_release_approved
+        and settings.PRIVACY_HISTORICAL_PROMPTS_INDEPENDENT_RELEASE_APPROVED
+        is True
+    )
+
     columns = [
         CopilotUsageTrend.report_date,
         CopilotUsageTrend.report_refresh_date,
@@ -326,8 +332,8 @@ def _get_historical_copilot_trend(
         CopilotUsageTrend.active_users,
     ]
 
-    # Do not retrieve historical prompt counts
-    # unless metric-specific release is approved.
+    # Retrieve historical prompts only when
+    # metric-specific release is approved.
     if prompts_release_approved:
         columns.append(
             CopilotUsageTrend.prompts_submitted
@@ -391,7 +397,8 @@ def _get_historical_copilot_trend(
         active = row.active_users
         enabled = row.enabled_users
 
-        # Revalidate privacy eligibility before release.
+        # Existing active-user privacy protections
+        # remain mandatory.
         if (
             type(active) is not int
             or type(enabled) is not int
@@ -421,12 +428,20 @@ def _get_historical_copilot_trend(
         prompts_submitted = None
         engagement_intensity = None
 
-        # Release prompt metrics only for approved,
-        # privacy-eligible organization-level observations.
+        population_eligible = (
+            active is not None
+            and active >= minimum
+        )
+
+        # Organization-level prompt totals can be
+        # released independently only when the
+        # dedicated privacy exception is approved.
         if (
             prompts_release_approved
-            and active is not None
-            and active >= minimum
+            and (
+                population_eligible
+                or independent_prompts_approved
+            )
         ):
 
             raw_prompts = row.prompts_submitted
@@ -437,12 +452,13 @@ def _get_historical_copilot_trend(
             ):
                 prompts_submitted = raw_prompts
 
-                # Both metrics originate from the
-                # same historical Graph observation.
-                engagement_intensity = round(
-                    prompts_submitted / active,
-                    2,
-                )
+                # Engagement intensity must never
+                # use suppressed active-user counts.
+                if population_eligible:
+                    engagement_intensity = round(
+                        prompts_submitted / active,
+                        2,
+                    )
 
         observations.append(
             CopilotHistoricalObservation(
@@ -454,13 +470,10 @@ def _get_historical_copilot_trend(
             )
         )
 
-    if not any(
+    active_data_available = any(
         item.active_users is not None
         for item in observations
-    ):
-        return unavailable(
-            "No releasable historical observations are available."
-        )
+    )
 
     prompts_data_available = any(
         item.prompts_submitted is not None
@@ -471,6 +484,16 @@ def _get_historical_copilot_trend(
         item.engagement_intensity is not None
         for item in observations
     )
+
+    # Historical prompt observations may remain
+    # available independently of active-user data.
+    if not (
+        active_data_available
+        or prompts_data_available
+    ):
+        return unavailable(
+            "No releasable historical observations are available."
+        )
 
     if not prompts_release_approved:
 
@@ -503,6 +526,20 @@ def _get_historical_copilot_trend(
             ),
         ])
 
+        if independent_prompts_approved:
+
+            limitations.append(
+                "Organization-level historical prompt totals "
+                "may be released independently of suppressed "
+                "active-user counts under an approved "
+                "privacy exception."
+            )
+
+            limitations.append(
+                "Small-group aggregate prompt totals may "
+                "carry indirect identification risks."
+            )
+
         if not prompts_data_available:
             limitations.append(
                 "No releasable historical prompt "
@@ -514,6 +551,13 @@ def _get_historical_copilot_trend(
                 "Historical engagement intensity "
                 "is unavailable."
             )
+
+    if not active_data_available:
+
+        limitations.append(
+            "Historical active-user observations "
+            "are unavailable or privacy-suppressed."
+        )
 
     return CopilotHistoricalTrend(
         period_code=_PERIOD_CODE,

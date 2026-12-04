@@ -29,6 +29,7 @@ import ProductLicenseComparisonChart from "../../components/charts/ProductLicens
 import CopilotApplicationUsageChart from "../../components/charts/CopilotApplicationUsageChart";
 import CopilotAdoptionTrendChart from "../../components/charts/CopilotAdoptionTrendChart";
 import CopilotEngagementIntensityTrendChart from "../../components/charts/CopilotEngagementIntensityTrendChart";
+import CopilotPromptVolumeTrendChart from "../../components/charts/CopilotPromptVolumeTrendChart";
 
 import { useDashboardData } from "./useDashboardData";
 
@@ -47,6 +48,7 @@ import {
 import {
   mapHistoricalTrendChart,
   mapEngagementIntensityTrend,
+  mapPromptVolumeTrend,
 } from "./dashboard.trend.mapper";
 
 import {
@@ -420,6 +422,13 @@ export default function Dashboard({
         : null,
     );
 
+  const promptVolumeTrend =
+    mapPromptVolumeTrend(
+      historicalTrendStatus === "success"
+        ? successfulData
+        : null,
+    );
+
   const copilotAdoptionTrend =
     mapCopilotAdoptionTrend(
       historicalTrendStatus === "success"
@@ -698,6 +707,28 @@ export default function Dashboard({
         content: (
           <CopilotEngagementIntensityTrendChart
             data={engagementIntensityTrend}
+            isLoading={false}
+          />
+        ),
+      });
+    }
+
+    /* Copilot Prompt Volume Trend */
+
+    if (
+      historicalTrendStatus === "success" &&
+      hasChartItems(
+        promptVolumeTrend.items,
+        promptVolumeTrend.unavailableReason,
+      ) &&
+      promptVolumeTrend.availableObservations > 0
+    ) {
+      visibleCharts.push({
+        id: "copilot-prompt-volume-trend",
+
+        content: (
+          <CopilotPromptVolumeTrendChart
+            data={promptVolumeTrend}
             isLoading={false}
           />
         ),

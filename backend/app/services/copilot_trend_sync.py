@@ -234,6 +234,35 @@ def _historical_prompt_persistence_allowed() -> bool:
     )
 
 
+def _historical_prompt_independent_release_allowed() -> bool:
+    """
+    Require explicit approval for independent storage
+    and release of organization-level historical
+    prompt totals.
+
+    This exception applies only to prompt totals.
+
+    Active-user counts, adoption rates, application
+    activity and engagement intensity remain subject
+    to their existing privacy protections.
+    """
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+        settings.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+        settings.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PROMPTS_INDEPENDENT_RELEASE_APPROVED,
+    )
+
+    return all(
+        control is True
+        for control in required_controls
+    )
+
+
 def _protect_historical_prompts(
     prompts: int | None,
     protected_active: int | None,
@@ -245,7 +274,9 @@ def _protect_historical_prompts(
 
     Never estimate missing values.
 
-    Active population suppression remains mandatory.
+    Independent prompt release requires explicit
+    organizational approval covering small-group
+    aggregate disclosure risks.
 
     Contributor dominance cannot independently
     be verified from this aggregate source.
@@ -257,6 +288,22 @@ def _protect_historical_prompts(
     if prompts is None:
         return None
 
+    if (
+        type(prompts) is not int
+        or prompts < 0
+        or prompts > _MAX_BIG_INTEGER
+    ):
+        raise CopilotTrendSyncError(
+            "Invalid historical prompt count."
+        )
+
+    # Independently approved organization-level
+    # prompt totals may be retained even when the
+    # corresponding active-user count is suppressed.
+    if _historical_prompt_independent_release_allowed():
+        return prompts
+
+    # Default privacy behavior remains unchanged.
     if protected_active is None:
         return None
 
@@ -276,9 +323,11 @@ def prepare_copilot_trend_records(
     Historical prompt preparation requires
     explicit metric-specific approval.
 
-    Population-based suppression is preliminary.
+    Independent prompt totals require a separate
+    approved privacy exception.
+
     Cross-date and cross-metric inference risks
-    require separate privacy review.
+    remain subject to organizational privacy review.
     """
 
     minimum = _minimum_group_size()

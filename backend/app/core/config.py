@@ -160,6 +160,19 @@ class Settings(BaseSettings):
     # prompt metrics and derived analytics.
     PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED: bool = False
 
+    # Explicit approval for independently storing
+    # and releasing organization-level historical
+    # prompt totals when active-user counts are
+    # unavailable or privacy-suppressed.
+    #
+    # This exception does not authorize releasing
+    # suppressed active-user counts, adoption rates,
+    # engagement intensity or employee-level data.
+    #
+    # Small-group aggregate disclosure risks must
+    # be covered by the organizational approval.
+    PRIVACY_HISTORICAL_PROMPTS_INDEPENDENT_RELEASE_APPROVED: bool = False
+
     # =========================================
     # Historical Application Analytics Controls
     # =========================================
@@ -274,6 +287,27 @@ class Settings(BaseSettings):
                     "Historical prompt release requires "
                     "historical release and prompt "
                     "persistence approvals."
+                )
+
+        # =====================================
+        # Independent Historical Prompt Validation
+        # =====================================
+
+        if self.PRIVACY_HISTORICAL_PROMPTS_INDEPENDENT_RELEASE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+                self.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+                self.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED,
+                self.PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Independent historical prompt release "
+                    "requires all historical prompt approvals."
                 )
 
         # =====================================
