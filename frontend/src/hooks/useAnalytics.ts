@@ -1,5 +1,8 @@
 
-import { useQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  skipToken,
+} from "@tanstack/react-query";
 
 import { analyticsApi } from "../services/analyticsApi";
 
@@ -20,6 +23,7 @@ import type {
    - In-memory caching.
    - Explicit query activation.
    - Authentication-aware cache scoping.
+   - Administrator-only detailed inventory.
    ========================================= */
 
 /* =========================================
@@ -29,8 +33,7 @@ import type {
    has been explicitly enabled.
 
    The scope must represent the authenticated
-   session when Entra authentication is
-   integrated.
+   session.
 
    Never use an access token or secret
    as a query scope.
@@ -40,6 +43,20 @@ export interface AnalyticsQueryOptions {
   readonly enabled?: boolean;
 
   readonly cacheScope?: string;
+}
+
+/**
+ * Administrator-only query configuration.
+ *
+ * isAdmin must be derived from the
+ * authenticated session, not from user
+ * input or preview configuration.
+ *
+ * Backend authorization remains mandatory.
+ */
+export interface AdminAnalyticsQueryOptions
+  extends AnalyticsQueryOptions {
+  readonly isAdmin?: boolean;
 }
 
 /* =========================================
@@ -65,6 +82,19 @@ function isQueryEnabled(
   );
 }
 
+/**
+ * Detailed inventory requires explicit
+ * activation and administrator access.
+ */
+function isAdminQueryEnabled(
+  options: AdminAnalyticsQueryOptions,
+): boolean {
+  return (
+    isQueryEnabled(options) &&
+    options.isAdmin === true
+  );
+}
+
 /* =========================================
    SECTION 03 - Central Query Keys
 
@@ -73,6 +103,9 @@ function isQueryEnabled(
    Usage summary filters are included in
    the key to prevent different department
    responses from sharing the same cache.
+
+   Detailed department inventory uses
+   a separate administrator cache key.
    ========================================= */
 
 export const analyticsQueryKeys = Object.freeze({
@@ -113,6 +146,17 @@ export const analyticsQueryKeys = Object.freeze({
       cacheScope,
       "dashboard",
       "department-licenses",
+    ] as const,
+
+  departmentLicenseDetail: (
+    cacheScope: string,
+  ) =>
+    [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "department-license-detail",
+      "admin",
     ] as const,
 
   usageSummary: (
@@ -220,7 +264,13 @@ export function useDepartmentBreakdown(
 }
 
 /* =========================================
-   SECTION 07 - Department License Hook
+   SECTION 07 - Protected Department License Hook
+
+   Available to Analytics.Reader and
+   Analytics.Admin.
+
+   Uses the standard privacy-protected
+   department license endpoint.
    ========================================= */
 
 export function useDepartmentLicenseBreakdown(
@@ -242,7 +292,102 @@ export function useDepartmentLicenseBreakdown(
 }
 
 /* =========================================
-   SECTION 08 - Usage Summary Hook
+   SECTION 08 - Detailed Department License Hook
+
+   Required role:
+   Analytics.Admin
+
+   Required backend controls:
+   - Live data release approval.
+   - Department license policy approval.
+   - Department license persistence approval.
+   - Department license release approval.
+
+   Detailed records must not be exposed
+   to unauthorized sessions.
+
+   skipToken prevents the disabled query
+   from executing through manual refetch.
+
+   The disabled cache scope is separate
+   from authenticated administrator scopes.
+   ========================================= */
+
+export function useDepartmentLicenseDetail(
+  options: AdminAnalyticsQueryOptions = {},
+) {
+
+  const canAccessDetail =
+    isAdminQueryEnabled(options);
+
+  const cacheScope =
+    canAccessDetail
+      ? resolveCacheScope(options)
+      : "disabled";
+
+  return useQuery({
+    queryKey:
+      analyticsQueryKeys.departmentLicenseDetail(
+        cacheScope,
+      ),
+
+    queryFn: canAccessDetail
+      ? ({ signal }) =>
+          analyticsApi.getDepartmentLicenseDetail({
+            signal,
+          })
+      : skipToken,
+
+    enabled: canAccessDetail,
+
+    /*
+     * Detailed inventory must be treated
+     * as stale and revalidated when an
+     * authorized observer mounts.
+     */
+    staleTime: 0,
+
+    /*
+     * Remove inactive detailed queries
+     * from the in-memory query cache.
+     */
+    gcTime: 0,
+
+    /*
+     * Do not automatically retry rejected
+     * authorization or privacy requests.
+     */
+    retry: false,
+
+    /*
+     * Do not reuse previous query data
+     * across session or access changes.
+     */
+    placeholderData: undefined,
+
+    initialData: undefined,
+
+    /*
+     * Revalidate on mount, focus and
+     * network reconnection.
+     */
+    refetchOnMount: "always",
+
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
+
+    /*
+     * No periodic background polling.
+     */
+    refetchInterval: false,
+
+    refetchIntervalInBackground: false,
+  });
+}
+
+/* =========================================
+   SECTION 09 - Usage Summary Hook
    ========================================= */
 
 export function useUsageSummary(
@@ -269,7 +414,7 @@ export function useUsageSummary(
 }
 
 /* =========================================
-   SECTION 09 - Cost Overview Hook
+   SECTION 10 - Cost Overview Hook
 
    The backend requires Analytics.Admin.
 
@@ -297,7 +442,7 @@ export function useCostOverview(
 }
 
 /* =========================================
-   SECTION 10 - Department Cost Hook
+   SECTION 11 - Department Cost Hook
 
    The backend requires Analytics.Admin.
    ========================================= */
@@ -321,7 +466,7 @@ export function useDepartmentCostBreakdown(
 }
 
 /* =========================================
-   SECTION 11 - Recommendations Hook
+   SECTION 12 - Recommendations Hook
    ========================================= */
 
 export function useRecommendations(
@@ -355,13 +500,30 @@ export function useRecommendations(
    - No employee-level analytics requests.
    - Backend authorization remains mandatory.
 
-   Disabled queries may still be manually
-   refetched through TanStack Query.
+   Detailed Department License Controls:
+
+   - Explicit administrator query activation.
+   - Separate administrator cache key.
+   - Disabled queries use skipToken.
+   - No automatic retry.
+   - No previous-session placeholder data.
+   - No periodic background polling.
+   - Immediate eligibility for garbage
+     collection when queries become inactive.
+   - Backend privacy approval is mandatory.
+
+   Authentication integration must provide
+   verified session scopes, role-aware query
+   activation, cancellation and cache cleanup
+   on logout or role changes.
+
+   Components must not render detailed data
+   when access is disabled or the detailed
+   query is in an error state.
 
    Query activation and cache scoping are
    frontend controls, not security boundaries.
 
-   Authentication integration must provide
-   verified session scopes, role-aware query
-   activation and cache cleanup on logout.
+   Backend authentication, authorization
+   and privacy enforcement remain authoritative.
    ========================================= */

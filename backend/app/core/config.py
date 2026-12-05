@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from pydantic import Field, model_validator
@@ -26,7 +27,6 @@ class Settings(BaseSettings):
     DB_PASSWORD: str
     DB_NAME: str
 
-    # Database timeout protection
     DB_CONNECT_TIMEOUT_SECONDS: int = Field(
         default=10,
         ge=1,
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     # Security
     SECRET_KEY: str
 
-    # Dashboard authentication - Microsoft Entra ID
+    # Microsoft Entra ID
     AUTH_TENANT_ID: str | None = None
     AUTH_AUDIENCE: str | None = None
     AUTH_ALLOWED_CLIENT_IDS: str | None = None
@@ -69,7 +69,6 @@ class Settings(BaseSettings):
     KEY_VAULT_CLIENT_ID: str | None = None
     KEY_VAULT_CLIENT_SECRET: str | None = None
 
-    # Azure Key Vault secret names
     KEY_VAULT_GRAPH_CLIENT_ID_SECRET_NAME: str = (
         "R-024281-ClientID"
     )
@@ -95,11 +94,10 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     ENVIRONMENT: str = "development"
 
-    # Demo data generation
     DEMO_DATA_ENABLED: bool = False
 
     # =========================================
-    # Privacy Controls
+    # General Privacy Controls
     # =========================================
 
     PRIVACY_MIN_GROUP_SIZE: int = Field(
@@ -122,6 +120,16 @@ class Settings(BaseSettings):
         ge=1,
         le=75,
     )
+
+    # =========================================
+    # Department License Inventory Controls
+    # =========================================
+
+    PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED: bool = False
+
+    PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED: bool = False
+
+    PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED: bool = False
 
     # =========================================
     # Synchronization Controls
@@ -148,42 +156,84 @@ class Settings(BaseSettings):
 
     GRAPH_HISTORICAL_SYNC_ENABLED: bool = False
 
+    # Explicit approval for exact organization-level
+    # historical enabled-user and active-user counts,
+    # including small counts and complementary groups.
+    #
+    # Covers derived adoption rates.
+    # Does not authorize employee-level, department-level
+    # or application-level activity disclosure.
+    #
+    # Small-group and cross-date inference risks must
+    # be covered by organizational approval.
+
+    PRIVACY_HISTORICAL_EXACT_COUNTS_APPROVED: bool = False
+
     # =========================================
     # Historical Prompt Analytics Controls
     # =========================================
 
-    # Explicit approval for storing historical
-    # organization-level prompt counts.
     PRIVACY_HISTORICAL_PROMPTS_PERSISTENCE_APPROVED: bool = False
 
-    # Explicit approval for releasing historical
-    # prompt metrics and derived analytics.
     PRIVACY_HISTORICAL_PROMPTS_RELEASE_APPROVED: bool = False
 
-    # Explicit approval for independently storing
-    # and releasing organization-level historical
-    # prompt totals when active-user counts are
-    # unavailable or privacy-suppressed.
-    #
-    # This exception does not authorize releasing
-    # suppressed active-user counts, adoption rates,
-    # engagement intensity or employee-level data.
-    #
-    # Small-group aggregate disclosure risks must
-    # be covered by the organizational approval.
     PRIVACY_HISTORICAL_PROMPTS_INDEPENDENT_RELEASE_APPROVED: bool = False
 
     # =========================================
     # Historical Application Analytics Controls
     # =========================================
 
-    # Explicit approval for storing historical
-    # organization-level application activity.
     PRIVACY_HISTORICAL_APPLICATION_PERSISTENCE_APPROVED: bool = False
 
-    # Explicit approval for releasing historical
-    # application activity through analytics APIs.
     PRIVACY_HISTORICAL_APPLICATION_RELEASE_APPROVED: bool = False
+
+    # =========================================
+    # Department License Configuration Validation
+    # =========================================
+
+    @model_validator(mode="after")
+    def validate_department_license_configuration(
+        self,
+    ) -> "Settings":
+
+        if self.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED:
+
+            if not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED:
+                raise ValueError(
+                    "Department license policy requires "
+                    "general live data approval."
+                )
+
+        if self.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Department license persistence requires "
+                    "live data and department license "
+                    "policy approvals."
+                )
+
+        if self.PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED,
+                self.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Department license release requires "
+                    "live data, department license policy "
+                    "and persistence approvals."
+                )
+
+        return self
 
     # =========================================
     # Historical Configuration Validation
@@ -254,6 +304,26 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Historical synchronization requires "
                     "an approved retention policy."
+                )
+
+        # =====================================
+        # Exact Historical Counts Validation
+        # =====================================
+
+        if self.PRIVACY_HISTORICAL_EXACT_COUNTS_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+                self.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+                self.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Exact historical counts require "
+                    "live data, historical persistence, "
+                    "retention and release approvals."
                 )
 
         # =====================================

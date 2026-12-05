@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -92,6 +93,29 @@ def _minimum_group_size() -> int:
         )
 
     return minimum
+
+
+def _historical_exact_counts_allowed() -> bool:
+    """
+    Allow approved exact organization-level historical
+    enabled-user and active-user counts.
+
+    This exception does not apply to department,
+    employee or application-level activity.
+    """
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_PERSISTENCE_APPROVED,
+        settings.PRIVACY_HISTORICAL_RETENTION_APPROVED,
+        settings.PRIVACY_HISTORICAL_RELEASE_APPROVED,
+        settings.PRIVACY_HISTORICAL_EXACT_COUNTS_APPROVED,
+    )
+
+    return all(
+        control is True
+        for control in required_controls
+    )
 
 
 def _parse_required_date(
@@ -212,14 +236,61 @@ def _protect_active_count(
     return active
 
 
-def _historical_prompt_persistence_allowed() -> bool:
+def _prepare_organization_counts(
+    enabled: int | None,
+    active: int | None,
+    minimum: int,
+) -> tuple[int | None, int | None]:
     """
-    Require explicit approval for organization-level
-    historical prompt aggregate preparation.
+    Prepare organization-level historical counts.
 
-    Microsoft Graph does not provide individual
-    contributor distributions in this report.
+    Exact counts are retained only under the approved
+    historical reporting exception.
+
+    Missing values are never estimated.
     """
+
+    for value in (enabled, active):
+
+        if value is None:
+            continue
+
+        if (
+            type(value) is not int
+            or value < 0
+            or value > _MAX_INTEGER
+        ):
+            raise CopilotTrendSyncError(
+                "Invalid organization-level historical count."
+            )
+
+    if (
+        active is not None
+        and enabled is not None
+        and active > enabled
+    ):
+        raise CopilotTrendSyncError(
+            "Active count exceeds enabled population."
+        )
+
+    if _historical_exact_counts_allowed():
+
+        if enabled is None:
+            return None, None
+
+        return enabled, active
+
+    return (
+        _protect_population(enabled, minimum),
+        _protect_active_count(
+            active,
+            enabled,
+            minimum,
+        ),
+    )
+
+
+def _historical_prompt_persistence_allowed() -> bool:
 
     required_controls = (
         settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
@@ -236,15 +307,11 @@ def _historical_prompt_persistence_allowed() -> bool:
 
 def _historical_prompt_independent_release_allowed() -> bool:
     """
-    Require explicit approval for independent storage
-    and release of organization-level historical
-    prompt totals.
+    Allow independently approved organization-level
+    historical prompt totals.
 
-    This exception applies only to prompt totals.
-
-    Active-user counts, adoption rates, application
-    activity and engagement intensity remain subject
-    to their existing privacy protections.
+    Contributor dominance cannot independently
+    be verified from this aggregate source.
     """
 
     required_controls = (
@@ -268,19 +335,6 @@ def _protect_historical_prompts(
     protected_active: int | None,
     minimum: int,
 ) -> int | None:
-    """
-    Prepare approved Microsoft-provided aggregate
-    prompt counts.
-
-    Never estimate missing values.
-
-    Independent prompt release requires explicit
-    organizational approval covering small-group
-    aggregate disclosure risks.
-
-    Contributor dominance cannot independently
-    be verified from this aggregate source.
-    """
 
     if not _historical_prompt_persistence_allowed():
         return None
@@ -297,13 +351,9 @@ def _protect_historical_prompts(
             "Invalid historical prompt count."
         )
 
-    # Independently approved organization-level
-    # prompt totals may be retained even when the
-    # corresponding active-user count is suppressed.
     if _historical_prompt_independent_release_allowed():
         return prompts
 
-    # Default privacy behavior remains unchanged.
     if protected_active is None:
         return None
 
@@ -320,14 +370,11 @@ def prepare_copilot_trend_records(
     Validate and prepare organization-level
     historical records without database writes.
 
-    Historical prompt preparation requires
-    explicit metric-specific approval.
+    Exact historical counts and independent prompt
+    totals require their respective approvals.
 
-    Independent prompt totals require a separate
-    approved privacy exception.
-
-    Cross-date and cross-metric inference risks
-    remain subject to organizational privacy review.
+    Application-level privacy protections remain
+    unchanged.
     """
 
     minimum = _minimum_group_size()
@@ -400,11 +447,19 @@ def prepare_copilot_trend_records(
             "Any App Active Users",
         )
 
-        protected_enabled = _protect_population(
-            enabled,
-            minimum,
+        # Approved organization-level historical
+        # counts are prepared independently.
+        prepared_enabled, prepared_active = (
+            _prepare_organization_counts(
+                enabled,
+                active,
+                minimum,
+            )
         )
 
+        # Preserve the original protected population
+        # for application-level and default prompt
+        # privacy decisions.
         protected_active = _protect_active_count(
             active,
             enabled,
@@ -427,11 +482,12 @@ def prepare_copilot_trend_records(
             "period_code": _PERIOD_CODE,
             "report_date": report_date,
             "report_refresh_date": refresh_date,
-            "enabled_users": protected_enabled,
-            "active_users": protected_active,
+            "enabled_users": prepared_enabled,
+            "active_users": prepared_active,
             "prompts_submitted": protected_prompts,
         }
 
+        # Application-level privacy is unchanged.
         for field, columns in _ACTIVITY_COLUMNS.items():
 
             enabled_column, active_column = columns

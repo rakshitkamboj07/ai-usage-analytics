@@ -1,6 +1,15 @@
-
-from fastapi import APIRouter, Depends, Query
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.security import require_analytics_admin
 
 from app.db.session import get_db
 
@@ -17,6 +26,7 @@ from app.services.dashboard import (
     get_dashboard_trends,
     get_department_breakdown,
     get_department_license_breakdown,
+    get_department_license_detail,
     get_dashboard_top_users,
 )
 
@@ -25,6 +35,29 @@ router = APIRouter(
     prefix="/dashboard",
     tags=["dashboard"],
 )
+
+
+def require_department_license_release() -> None:
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED,
+        settings.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED,
+    )
+
+    if not all(
+        control is True
+        for control in required_controls
+    ):
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Detailed department license "
+                "inventory is not available."
+            ),
+        )
 
 
 @router.get(
@@ -69,6 +102,24 @@ def dashboard_department_licenses(
 ) -> DepartmentLicenseBreakdown:
 
     return get_department_license_breakdown(db)
+
+
+@router.get(
+    "/department-licenses/detail",
+    response_model=DepartmentLicenseBreakdown,
+    dependencies=[
+        Depends(require_analytics_admin),
+        Depends(require_department_license_release),
+    ],
+)
+def dashboard_department_license_detail(
+    response: Response,
+    db: Session = Depends(get_db),
+) -> DepartmentLicenseBreakdown:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_department_license_detail(db)
 
 
 @router.get(

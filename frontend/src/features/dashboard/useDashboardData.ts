@@ -4,6 +4,7 @@ import {
   useDashboardTrends,
   useDepartmentBreakdown,
   useDepartmentLicenseBreakdown,
+  useDepartmentLicenseDetail,
   useCostOverview,
   useRecommendations,
 } from "../../hooks/useAnalytics";
@@ -29,11 +30,21 @@ import {
 } from "../../services/previewSession";
 
 import type {
+  DepartmentLicenseBreakdown,
+} from "../../types/analytics";
+
+import type {
   ApiError,
 } from "../../types/api";
 
 /* =========================================
    Dashboard Access Configuration
+
+   isAdmin must originate from the
+   authenticated session.
+
+   Detailed department inventory is
+   disabled by default.
    ========================================= */
 
 export interface DashboardAccessOptions {
@@ -42,6 +53,10 @@ export interface DashboardAccessOptions {
   readonly cacheScope?: string;
 
   readonly canViewCosts?: boolean;
+
+  readonly isAdmin?: boolean;
+
+  readonly canViewDepartmentLicenseDetail?: boolean;
 }
 
 /* =========================================
@@ -69,6 +84,8 @@ export interface DashboardSections {
 
   readonly departmentLicenses: DashboardSectionState;
 
+  readonly departmentLicenseDetail: DashboardSectionState;
+
   readonly costs: DashboardSectionState;
 
   readonly recommendations: DashboardSectionState;
@@ -76,12 +93,23 @@ export interface DashboardSections {
 
 /* =========================================
    Dashboard Controller Result
+
+   Detailed department inventory remains
+   separate from the standard dashboard
+   analytics view model.
+
+   This prevents restricted inventory
+   from automatically entering existing
+   Reader-level charts.
    ========================================= */
 
 export interface DashboardDataResult {
   readonly status: DashboardSectionStatus;
 
   readonly data: DashboardAnalyticsViewModel | null;
+
+  readonly departmentLicenseDetail:
+    DepartmentLicenseBreakdown | null;
 
   readonly error: ApiError | null;
 
@@ -232,10 +260,45 @@ export function useDashboardData(
     );
 
   /* =======================================
+     Administrator Department License Access
+
+     Detailed inventory requires:
+
+     - Successful primary dashboard access.
+     - Non-preview authenticated session.
+     - Administrator role.
+     - Explicit feature activation.
+
+     Backend authorization and privacy
+     approval remain authoritative.
+     ======================================= */
+
+  const departmentLicenseDetailEnabled =
+    secondaryEnabled &&
+    !previewMode &&
+    options.isAdmin === true &&
+    options.canViewDepartmentLicenseDetail === true;
+
+  const departmentLicenseDetailQuery =
+    useDepartmentLicenseDetail({
+      enabled: departmentLicenseDetailEnabled,
+
+      isAdmin:
+        !previewMode &&
+        options.isAdmin === true,
+
+      cacheScope:
+        departmentLicenseDetailEnabled
+          ? access.cacheScope
+          : "disabled",
+    });
+
+  /* =======================================
      Restricted Feature Access
 
-     Local preview does not expose cost
-     or recommendation endpoints.
+     Local preview does not expose cost,
+     recommendation or detailed department
+     inventory endpoints.
      ======================================= */
 
   const costsEnabled =
@@ -285,6 +348,11 @@ export function useDashboardData(
       departmentLicensesQuery,
     ),
 
+    departmentLicenseDetail: resolveSectionState(
+      departmentLicenseDetailEnabled,
+      departmentLicenseDetailQuery,
+    ),
+
     costs: resolveSectionState(
       costsEnabled,
       costsQuery,
@@ -315,6 +383,11 @@ export function useDashboardData(
       ) ||
 
       (
+        departmentLicenseDetailEnabled &&
+        departmentLicenseDetailQuery.isFetching
+      ) ||
+
+      (
         costsEnabled &&
         costsQuery.isFetching
       ) ||
@@ -335,6 +408,8 @@ export function useDashboardData(
 
       data: null,
 
+      departmentLicenseDetail: null,
+
       error: null,
 
       isFetching: false,
@@ -352,6 +427,8 @@ export function useDashboardData(
       status: "error",
 
       data: null,
+
+      departmentLicenseDetail: null,
 
       error: normalizeApiError(
         overviewQuery.error,
@@ -385,6 +462,8 @@ export function useDashboardData(
 
         data: null,
 
+        departmentLicenseDetail: null,
+
         error: failedSection.error,
 
         isFetching: false,
@@ -407,6 +486,8 @@ export function useDashboardData(
 
       data: null,
 
+      departmentLicenseDetail: null,
+
       error: null,
 
       isFetching,
@@ -416,7 +497,38 @@ export function useDashboardData(
   }
 
   /* =======================================
+     Resolve Detailed Department Inventory
+
+     Never expose detailed inventory when:
+
+     - Administrator access is disabled.
+     - Preview mode is active.
+     - The detailed request has failed.
+     - Authorization revalidation is pending.
+     - The request has not completed.
+
+     Do not fall back to previously cached
+     restricted records.
+     ======================================= */
+
+  const departmentLicenseDetail =
+    departmentLicenseDetailEnabled &&
+    departmentLicenseDetailQuery.isSuccess &&
+    !departmentLicenseDetailQuery.isError &&
+    !departmentLicenseDetailQuery.isFetching &&
+    departmentLicenseDetailQuery.fetchStatus === "idle" &&
+    departmentLicenseDetailQuery.data
+      ? departmentLicenseDetailQuery.data.data
+      : null;
+
+  /* =======================================
      Map Validated API Responses
+
+     Standard dashboard mapping continues
+     to use protected department inventory.
+
+     Detailed administrator records are
+     returned separately.
 
      Unavailable or disabled responses
      remain null. No mock data fallback.
@@ -465,6 +577,8 @@ export function useDashboardData(
 
     data,
 
+    departmentLicenseDetail,
+
     error: null,
 
     isFetching,
@@ -472,3 +586,30 @@ export function useDashboardData(
     sections,
   };
 }
+
+/* =========================================
+   Security and Privacy Notes
+
+   - Existing Reader inventory is preserved.
+   - Detailed inventory requires explicit
+     administrator access.
+   - Detailed inventory is disabled in
+     local preview mode.
+   - Restricted records remain separate
+     from the standard dashboard view model.
+   - Failed or disabled detailed requests
+     return null.
+   - Detailed records are hidden during
+     request revalidation.
+   - No automatic mock data fallback.
+   - No automatic null-to-zero conversion.
+   - No employee-level data requests.
+
+   Authentication integration must supply
+   verified administrator role information,
+   isolated session scopes and cache cleanup
+   on logout or role changes.
+
+   Backend authorization and privacy
+   approval remain authoritative.
+   ========================================= */

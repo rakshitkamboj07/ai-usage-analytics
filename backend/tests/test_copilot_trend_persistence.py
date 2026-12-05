@@ -166,18 +166,18 @@ def make_records(
             "enabled_users": 100,
             "active_users": active_users,
             "prompts_submitted": None,
-            "teams_active_users": 30,
-            "word_active_users": 20,
-            "excel_active_users": 20,
+            "teams_active_users": None,
+            "word_active_users": None,
+            "excel_active_users": None,
             "powerpoint_active_users": None,
-            "outlook_active_users": 30,
+            "outlook_active_users": None,
             "onenote_active_users": None,
             "loop_active_users": None,
-            "edge_active_users": 20,
-            "microsoft_365_app_active_users": 30,
-            "copilot_chat_active_users": 40,
-            "copilot_chat_work_active_users": 30,
-            "copilot_chat_web_active_users": 20,
+            "edge_active_users": None,
+            "microsoft_365_app_active_users": None,
+            "copilot_chat_active_users": None,
+            "copilot_chat_work_active_users": None,
+            "copilot_chat_web_active_users": None,
         })
 
     return records
@@ -906,3 +906,143 @@ def test_historical_prompt_transaction_rollback(
         transaction.rollback()
 
         assert count_records(db) == 0    
+
+# ============================================================
+# EXACT HISTORICAL ORGANIZATION COUNTS
+# ============================================================
+
+@pytest.fixture
+def approved_exact_counts(monkeypatch):
+
+    from app.core.config import settings
+
+    controls = (
+        "GRAPH_SYNC_LIVE_ENABLED",
+        "GRAPH_HISTORICAL_SYNC_ENABLED",
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_RETENTION_APPROVED",
+        "PRIVACY_HISTORICAL_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_EXACT_COUNTS_APPROVED",
+    )
+
+    for control in controls:
+        monkeypatch.setattr(settings, control, True)
+
+    monkeypatch.setattr(
+        settings,
+        "PRIVACY_MIN_GROUP_SIZE",
+        10,
+    )
+
+    return settings
+
+
+@pytest.mark.parametrize(
+    "active_users",
+    [0, 1, 5, 9, 91, 95, 99, 100],
+)
+def test_approved_exact_counts_are_persisted(
+    trend_engine,
+    approved_exact_counts,
+    active_users,
+):
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            persisted = _replace_snapshot(
+                db,
+                make_records(active_users=active_users),
+            )
+
+            assert persisted == 90
+
+            values = db.scalars(
+                select(CopilotUsageTrend.active_users)
+            ).all()
+
+            assert len(values) == 90
+            assert set(values) == {active_users}
+
+
+@pytest.mark.parametrize(
+    "active_users",
+    [1, 5, 9, 91, 95, 99],
+)
+def test_exact_counts_require_approval(
+    trend_engine,
+    approved_exact_counts,
+    monkeypatch,
+    active_users,
+):
+
+    monkeypatch.setattr(
+        approved_exact_counts,
+        "PRIVACY_HISTORICAL_EXACT_COUNTS_APPROVED",
+        False,
+    )
+
+    with Session(bind=trend_engine) as db:
+
+        with pytest.raises(
+            CopilotTrendSyncError,
+            match="population",
+        ):
+
+            with db.begin():
+
+                _replace_snapshot(
+                    db,
+                    make_records(active_users=active_users),
+                )
+
+        assert count_records(db) == 0
+
+
+@pytest.mark.parametrize(
+    "active_users",
+    [-1, True, 101, 2_147_483_648],
+)
+def test_invalid_exact_counts_are_rejected(
+    trend_engine,
+    approved_exact_counts,
+    active_users,
+):
+
+    with Session(bind=trend_engine) as db:
+
+        with pytest.raises(CopilotTrendSyncError):
+
+            with db.begin():
+
+                _replace_snapshot(
+                    db,
+                    make_records(active_users=active_users),
+                )
+
+        assert count_records(db) == 0
+
+
+def test_application_persistence_remains_prohibited(
+    trend_engine,
+    approved_exact_counts,
+):
+
+    records = make_records(active_users=5)
+
+    records[0]["teams_active_users"] = 3
+
+    with Session(bind=trend_engine) as db:
+
+        with pytest.raises(
+            CopilotTrendSyncError,
+            match="Historical application persistence is prohibited",
+        ):
+
+            with db.begin():
+
+                _replace_snapshot(db, records)
+
+        assert count_records(db) == 0

@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 import {
@@ -39,16 +38,12 @@ import type {
    - Safe error propagation.
    - Request cancellation.
 
-   Authentication will be managed centrally
-   by apiClient when Entra SSO is integrated.
+   Authentication is managed centrally
+   through apiClient.
    ========================================= */
 
 /* =========================================
    SECTION 01 - Typed Schema Registry
-
-   Ensures each runtime validator produces
-   a response compatible with its associated
-   TypeScript API contract.
    ========================================= */
 
 type AnalyticsSchemaRegistry = {
@@ -56,15 +51,14 @@ type AnalyticsSchemaRegistry = {
     z.ZodType<AnalyticsEndpointResponses[Endpoint]>;
 };
 
-const responseSchemas: AnalyticsSchemaRegistry =
-  analyticsResponseSchemas;
+const responseSchemas: AnalyticsSchemaRegistry = {
+  ...analyticsResponseSchemas,
+  "/dashboard/department-licenses/detail":
+    analyticsResponseSchemas["/dashboard/department-licenses"],
+};
 
 /* =========================================
    SECTION 02 - Request Options
-
-   Endpoint-specific query parameters are
-   managed by this service rather than
-   arbitrary component-level configuration.
    ========================================= */
 
 export interface AnalyticsRequestOptions {
@@ -73,12 +67,6 @@ export interface AnalyticsRequestOptions {
 
 /* =========================================
    SECTION 03 - Usage Query Validation
-
-   The current backend supports department
-   filtering for the usage summary endpoint.
-
-   Custom date ranges and tool-level filters
-   are intentionally excluded.
    ========================================= */
 
 const usageSummaryQuerySchema = z.strictObject({
@@ -235,12 +223,15 @@ async function getDepartmentBreakdown(
 }
 
 /* =========================================
-   SECTION 09 - Department License Usage
+   SECTION 09 - Protected Department Licenses
 
    GET /api/v1/dashboard/department-licenses
 
    Required role:
    Analytics.Reader or Analytics.Admin
+
+   Standard privacy suppression remains
+   enforced by the backend.
    ========================================= */
 
 async function getDepartmentLicenseBreakdown(
@@ -257,7 +248,56 @@ async function getDepartmentLicenseBreakdown(
 }
 
 /* =========================================
-   SECTION 10 - Usage Summary
+   SECTION 10 - Detailed Department Licenses
+
+   GET /api/v1/dashboard/department-licenses/detail
+
+   Required role:
+   Analytics.Admin
+
+   Requires approved backend privacy controls.
+
+   This endpoint may return exact department
+   license assignment counts, including
+   smaller department populations.
+
+   The frontend must not request this endpoint
+   for Readers or unauthenticated sessions.
+
+   Backend authorization remains authoritative.
+   ========================================= */
+
+async function getDepartmentLicenseDetail(
+  options: AnalyticsRequestOptions = {},
+): Promise<
+  ApiResponse<DepartmentLicenseBreakdown>
+> {
+  const response = await apiClient.get(
+    "/dashboard/department-licenses/detail",
+    {
+      signal: options.signal,
+    },
+  );
+
+  const validation = responseSchemas[
+    "/dashboard/department-licenses"
+  ].safeParse(response.data);
+
+  if (!validation.success) {
+    throw invalidResponseError(
+      response.metadata.status,
+      response.metadata.requestId,
+    );
+  }
+
+  return {
+    data: validation.data as DepartmentLicenseBreakdown,
+    metadata: response.metadata,
+  };
+}
+
+/* =========================================
+   SECTION 11 - Usage Summary
 
    GET /api/v1/usage/summary
 
@@ -298,7 +338,7 @@ async function getUsageSummary(
 }
 
 /* =========================================
-   SECTION 11 - Cost Overview
+   SECTION 12 - Cost Overview
 
    GET /api/v1/cost/overview
 
@@ -321,7 +361,7 @@ async function getCostOverview(
 }
 
 /* =========================================
-   SECTION 12 - Department Cost Analytics
+   SECTION 13 - Department Cost Analytics
 
    GET /api/v1/cost/departments
 
@@ -341,7 +381,7 @@ async function getDepartmentCostBreakdown(
 }
 
 /* =========================================
-   SECTION 13 - Recommendations
+   SECTION 14 - Recommendations
 
    GET /api/v1/recommendations
 
@@ -361,10 +401,7 @@ async function getRecommendations(
 }
 
 /* =========================================
-   SECTION 14 - Public Analytics API
-
-   All analytics access should pass through
-   these endpoint-specific service methods.
+   SECTION 15 - Public Analytics API
    ========================================= */
 
 export const analyticsApi = Object.freeze({
@@ -375,6 +412,8 @@ export const analyticsApi = Object.freeze({
   getDepartmentBreakdown,
 
   getDepartmentLicenseBreakdown,
+
+  getDepartmentLicenseDetail,
 
   getUsageSummary,
 
@@ -397,9 +436,17 @@ export const analyticsApi = Object.freeze({
    - No unsupported reporting filters.
    - No automatic financial conversions.
    - No employee-level leaderboard requests.
+   - Separate protected and detailed
+     department license endpoints.
+   - Detailed inventory requires administrator
+     authorization and backend privacy approval.
 
-   Request caching and retry policies will
-   be managed by the TanStack Query layer.
+   Request caching and retry policies are
+   managed by the TanStack Query layer.
+
+   Detailed inventory must not be persisted
+   in browser storage or shared across
+   authenticated user sessions.
 
    Backend authorization and privacy release
    controls remain authoritative.

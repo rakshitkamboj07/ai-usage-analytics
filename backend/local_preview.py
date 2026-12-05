@@ -34,6 +34,7 @@ from app.services.dashboard import (
     get_dashboard_trends,
     get_department_breakdown,
     get_department_license_breakdown,
+    get_department_license_detail,
 )
 
 
@@ -214,6 +215,26 @@ def require_preview_access(
 
 
 # ==========================================
+# Detailed inventory preview approval
+# ==========================================
+
+def department_detail_preview_approved() -> bool:
+
+    import os
+
+    return (
+        settings.ENVIRONMENT == "development"
+        and os.environ.get(
+            "LOCAL_PREVIEW_DEPARTMENT_DETAIL_APPROVED"
+        ) == "true"
+        and settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED is True
+        and settings.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED is True
+        and settings.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED is True
+        and settings.PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED is True
+    )
+
+
+# ==========================================
 # Approved aggregate endpoints
 # ==========================================
 
@@ -261,6 +282,10 @@ def dashboard_departments(
 def dashboard_department_licenses(
     db: Session = Depends(get_db),
 ) -> DepartmentLicenseBreakdown:
+
+    if department_detail_preview_approved():
+
+        return get_department_license_detail(db)
 
     return get_department_license_breakdown(db)
 

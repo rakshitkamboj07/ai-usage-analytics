@@ -1,3 +1,4 @@
+import { isPreviewEnabled } from "../services/previewSession";
 
 import { z } from "zod";
 
@@ -229,20 +230,10 @@ export const copilotHistoricalObservationSchema =
     };
 
     /*
-     * Positive active-user counts below the
-     * minimum display threshold are prohibited.
+     * Exact organization-level historical counts
+     * are accepted when released by the backend.
+     * Backend authorization remains authoritative.
      */
-
-    if (
-      active_users !== null &&
-      active_users > 0 &&
-      active_users < 10
-    ) {
-      reject(
-        "Historical active-user counts require privacy suppression.",
-        ["active_users"],
-      );
-    }
 
     /*
      * Suppressed active-user observations
@@ -270,18 +261,18 @@ export const copilotHistoricalObservationSchema =
 
     /*
      * Engagement intensity still requires
-     * an eligible active-user population.
+     * a positive active-user population.
      */
 
     if (
       (
         active_users === null ||
-        active_users < 10
+        active_users <= 0
       ) &&
       engagement_intensity !== null
     ) {
       reject(
-        "Engagement intensity requires an eligible active-user population.",
+        "Engagement intensity requires a positive active-user population.",
         ["engagement_intensity"],
       );
     }
@@ -667,26 +658,187 @@ export const departmentBreakdownSchema =
 
 /* =========================================
    SECTION 05 - Department License Analytics
+
+   Protected inventory:
+   Analytics.Reader or Analytics.Admin.
+
+   Detailed inventory:
+   Analytics.Admin with backend privacy
+   persistence and release approval.
+
+   Separate runtime validation policies
+   prevent accidental use of detailed
+   records in protected inventory.
    ========================================= */
 
-export const departmentLicenseUsageSchema =
-  z.object({
-    department_id: integerSchema,
-    department: z.string(),
+const MINIMUM_DEPARTMENT_GROUP_SIZE = 10;
 
-    tool_id: integerSchema,
-    tool_name: z.string(),
+/* =========================================
+   Shared Department License Structure
+   ========================================= */
+
+const departmentLicenseBaseSchema =
+  z.object({
+    department_id: positiveIntegerSchema,
+
+    department: z.string().trim().min(1),
+
+    tool_id: positiveIntegerSchema,
+
+    tool_name: z.string().trim().min(1),
+
     product_category: z.string(),
 
     snapshot_date: isoDateSchema,
 
-    directory_users: nonNegativeIntegerSchema,
+    directory_users: positiveIntegerSchema,
 
     assigned_seats: nonNegativeIntegerSchema,
 
     assignment_percent:
       percentageSchema.nullable(),
   });
+
+/* =========================================
+   Shared Assignment Consistency Validation
+   ========================================= */
+
+const departmentLicenseRecordSchema =
+  departmentLicenseBaseSchema.superRefine(
+    (record, context) => {
+
+      if (
+        record.assigned_seats >
+        record.directory_users
+      ) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Assigned seats cannot exceed directory users.",
+
+          path: ["assigned_seats"],
+        });
+
+        return;
+      }
+
+      if (record.assignment_percent !== null) {
+
+        const expectedPercentage =
+          (
+            record.assigned_seats /
+            record.directory_users
+          ) * 100;
+
+        const difference = Math.abs(
+          record.assignment_percent -
+          expectedPercentage,
+        );
+
+        if (difference > 0.051) {
+          context.addIssue({
+            code: "custom",
+
+            message:
+              "Assignment percentage is inconsistent with license counts.",
+
+            path: ["assignment_percent"],
+          });
+        }
+      }
+    },
+  );
+
+/* =========================================
+   Protected Department License Records
+
+   Minimum population, small-count and
+   complementary suppression checks.
+
+   The backend remains authoritative
+   for the configured privacy threshold
+   and organization-level suppression.
+   ========================================= */
+
+export const departmentLicenseUsageSchema =
+  departmentLicenseRecordSchema.superRefine(
+    (record, context) => {
+
+      const population =
+        record.directory_users;
+
+      const assigned =
+        record.assigned_seats;
+
+      const unassigned =
+        population - assigned;
+
+      if (
+        population <
+        MINIMUM_DEPARTMENT_GROUP_SIZE
+      ) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Department population requires privacy suppression.",
+
+          path: ["directory_users"],
+        });
+      }
+
+      if (
+        assigned > 0 &&
+        assigned <
+          MINIMUM_DEPARTMENT_GROUP_SIZE
+      ) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Small assignment counts require privacy suppression.",
+
+          path: ["assigned_seats"],
+        });
+      }
+
+      if (
+        unassigned > 0 &&
+        unassigned <
+          MINIMUM_DEPARTMENT_GROUP_SIZE
+      ) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Complementary license counts require privacy suppression.",
+
+          path: ["assigned_seats"],
+        });
+      }
+    },
+  );
+
+/* =========================================
+   Administrator Department License Records
+
+   Exact positive and zero assignment
+   counts are accepted.
+
+   Small populations are accepted only
+   through this separate response contract.
+
+   Backend authorization and privacy
+   controls remain authoritative.
+   ========================================= */
+
+export const departmentLicenseDetailUsageSchema =
+  departmentLicenseRecordSchema;
+
+/* =========================================
+   Protected Department License Breakdown
+   ========================================= */
 
 export const departmentLicenseBreakdownSchema =
   z.object({
@@ -696,6 +848,142 @@ export const departmentLicenseBreakdownSchema =
 
     source_limitations:
       sourceLimitationsSchema,
+  });
+
+/* =========================================
+   Administrator Department License Breakdown
+
+   Reject duplicate department/tool records,
+   inconsistent populations and mixed
+   inventory snapshot dates.
+   ========================================= */
+
+export const departmentLicenseDetailSchema =
+  z.object({
+    departments: z.array(
+      departmentLicenseDetailUsageSchema,
+    ),
+
+    source_limitations:
+      sourceLimitationsSchema,
+
+  }).superRefine((report, context) => {
+
+    const recordKeys = new Set<string>();
+
+    const departmentPopulations =
+      new Map<number, number>();
+
+    const departmentNames =
+      new Map<number, string>();
+
+    const snapshotDates =
+      new Set<string>();
+
+    for (
+      let index = 0;
+      index < report.departments.length;
+      index += 1
+    ) {
+
+      const record =
+        report.departments[index];
+
+      if (!record) {
+        continue;
+      }
+
+      const recordKey =
+        `${record.department_id}:${record.tool_id}`;
+
+      if (recordKeys.has(recordKey)) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Duplicate department license record.",
+
+          path: [
+            "departments",
+            index,
+          ],
+        });
+      }
+
+      recordKeys.add(recordKey);
+
+      snapshotDates.add(
+        record.snapshot_date,
+      );
+
+      const existingPopulation =
+        departmentPopulations.get(
+          record.department_id,
+        );
+
+      if (
+        existingPopulation !== undefined &&
+        existingPopulation !==
+          record.directory_users
+      ) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Inconsistent department population.",
+
+          path: [
+            "departments",
+            index,
+            "directory_users",
+          ],
+        });
+      }
+
+      departmentPopulations.set(
+        record.department_id,
+        record.directory_users,
+      );
+
+      const existingName =
+        departmentNames.get(
+          record.department_id,
+        );
+
+      if (
+        existingName !== undefined &&
+        existingName !== record.department
+      ) {
+        context.addIssue({
+          code: "custom",
+
+          message:
+            "Inconsistent department name.",
+
+          path: [
+            "departments",
+            index,
+            "department",
+          ],
+        });
+      }
+
+      departmentNames.set(
+        record.department_id,
+        record.department,
+      );
+    }
+
+    if (snapshotDates.size > 1) {
+      context.addIssue({
+        code: "custom",
+
+        message:
+          "Detailed inventory must contain a single snapshot date.",
+
+        path: ["departments"],
+      });
+    }
   });
 
 /* =========================================
@@ -1033,7 +1321,12 @@ export const analyticsResponseSchemas =
       departmentBreakdownSchema,
 
     "/dashboard/department-licenses":
-      departmentLicenseBreakdownSchema,
+      isPreviewEnabled()
+        ? departmentLicenseDetailSchema
+        : departmentLicenseBreakdownSchema,
+
+    "/dashboard/department-licenses/detail":
+      departmentLicenseDetailSchema,
 
     "/usage/summary":
       usageSummarySchema,
@@ -1060,12 +1353,35 @@ export const analyticsResponseSchemas =
    - License utilization may exceed 100%.
    - Department assignment cannot exceed
      100%.
+   - Assigned seats cannot exceed directory
+     population for an individual SKU.
+   - Protected department inventory requires
+     a minimum population of 10.
+   - Protected department inventory retains
+     small-count and complementary checks.
+   - Detailed department inventory uses a
+     separate administrator response schema.
+   - Detailed inventory rejects duplicate
+     department/tool records.
+   - Detailed inventory requires consistent
+     department populations and names.
+   - Detailed inventory requires a single
+     snapshot date.
+   - Detailed inventory must not be exposed
+     to unauthorized users.
+   - Small department counts may carry
+     indirect identification risks.
    - Historical reporting windows are
      validated independently.
    - Historical observations must not be
      summed into monthly unique users.
    - Unavailable historical snapshots must
      not contain observations.
+   - Approved organization-level historical
+     prompt totals may be available without
+     active-user counts.
+   - Engagement intensity requires an
+     eligible active-user population.
    - Employee-level leaderboard schemas
      remain intentionally excluded.
 

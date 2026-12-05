@@ -1704,7 +1704,7 @@ export function mapCopilotAdoptionTrend(
     if (
       active !== null &&
       (
-        !isEligibleEngagementGroup(active) ||
+        !isValidCount(active) ||
         active > 2_147_483_647
       )
     ) {
@@ -1748,6 +1748,270 @@ export function mapCopilotAdoptionTrend(
     unavailableReason: null,
   };
 }
+
+
+/* =========================================
+   SECTION 27 - Detailed Department License
+   Inventory Chart
+
+   Uses administrator-authorized inventory
+   returned by the detailed backend endpoint.
+
+   Existing protected inventory mapping
+   remains unchanged.
+
+   No missing values are converted to zero.
+   No employee-level records are exposed.
+   ========================================= */
+
+export function mapDepartmentLicenseDetailChart(
+  dashboard: DashboardAnalyticsViewModel | null,
+
+  detail: import("../../types/analytics")
+    .DepartmentLicenseBreakdown | null,
+): DepartmentLicenseChartData {
+
+  if (
+    dashboard === null ||
+    !dashboard.reporting.dataAvailable
+  ) {
+    return unavailableDepartmentInventory(
+      "Organization license inventory is unavailable.",
+    );
+  }
+
+  if (detail === null) {
+    return unavailableDepartmentInventory(
+      "Authorized detailed department inventory is unavailable.",
+    );
+  }
+
+  if (detail.departments.length === 0) {
+    return unavailableDepartmentInventory(
+      "No detailed department license records are available.",
+    );
+  }
+
+  /*
+   * Validate detailed records before
+   * passing them to the shared mapper.
+   */
+
+  for (const record of detail.departments) {
+
+    if (
+      !isValidDepartmentLicense(record) ||
+      record.directory_users <= 0
+    ) {
+      return unavailableDepartmentInventory(
+        "Detailed department inventory contains inconsistent records.",
+      );
+    }
+
+    if (record.assignment_percent !== null) {
+
+      const expectedPercentage =
+        (
+          record.assigned_seats /
+          record.directory_users
+        ) * 100;
+
+      if (
+        Math.abs(
+          record.assignment_percent -
+          expectedPercentage,
+        ) > 0.051
+      ) {
+        return unavailableDepartmentInventory(
+          "Detailed department assignment percentages are inconsistent.",
+        );
+      }
+    }
+  }
+
+  /*
+   * Create a temporary view model for
+   * chart mapping only.
+   *
+   * Do not mutate the existing dashboard
+   * or its protected department inventory.
+   */
+
+  const detailDashboard: DashboardAnalyticsViewModel = {
+    ...dashboard,
+
+    departmentLicenses: detail,
+  };
+
+  /*
+   * Reuse existing validation:
+   *
+   * - Organization inventory consistency.
+   * - Matching snapshot dates.
+   * - Supported product categories.
+   * - Valid department identifiers.
+   * - Consistent department populations.
+   * - Duplicate SKU detection.
+   * - Complete product category totals.
+   * - Safe integer aggregation.
+   */
+
+  const mapped =
+    mapDepartmentLicenseChart(
+      detailDashboard,
+    );
+
+  if (
+    mapped.unavailableReason !== null ||
+    mapped.snapshotDate === null
+  ) {
+    return mapped;
+  }
+
+  /*
+   * Display departments with at least
+   * one confirmed positive assignment.
+   *
+   * Exclude departments containing only
+   * zero or unavailable category totals.
+   */
+
+  const items = mapped.items.filter(
+    (item) => {
+
+      const hasPaidCopilot =
+        item.paidCopilotAssigned !== null &&
+        item.paidCopilotAssigned > 0;
+
+      const hasTeamsPremium =
+        item.teamsPremiumAssigned !== null &&
+        item.teamsPremiumAssigned > 0;
+
+      return (
+        hasPaidCopilot ||
+        hasTeamsPremium
+      );
+    },
+  );
+
+  if (items.length === 0) {
+    return unavailableDepartmentInventory(
+      "No departments with available positive license assignments were found.",
+    );
+  }
+
+  /*
+   * Sort by available license assignments.
+   *
+   * Missing values contribute nothing to
+   * the ordering calculation but remain
+   * null in the actual chart records.
+   */
+
+  const sortedItems = [...items].sort(
+    (left, right) => {
+
+      const leftTotal =
+        (left.paidCopilotAssigned ?? 0) +
+        (left.teamsPremiumAssigned ?? 0);
+
+      const rightTotal =
+        (right.paidCopilotAssigned ?? 0) +
+        (right.teamsPremiumAssigned ?? 0);
+
+      return (
+        rightTotal - leftTotal ||
+        left.department.localeCompare(
+          right.department,
+          "en",
+        ) ||
+        left.departmentId -
+          right.departmentId
+      );
+    },
+  );
+
+  return {
+    items: sortedItems,
+
+    snapshotDate: mapped.snapshotDate,
+
+    unavailableReason: null,
+  };
+}
+
+/* =========================================
+   SECTION 28 - Positive Protected Department
+   License Inventory
+
+   Improves the existing Reader chart
+   without changing privacy restrictions.
+   ========================================= */
+
+export function mapPositiveDepartmentLicenseChart(
+  dashboard: DashboardAnalyticsViewModel | null,
+): DepartmentLicenseChartData {
+
+  const mapped =
+    mapDepartmentLicenseChart(dashboard);
+
+  if (
+    mapped.unavailableReason !== null ||
+    mapped.snapshotDate === null
+  ) {
+    return mapped;
+  }
+
+  const items = mapped.items.filter(
+    (item) =>
+      (
+        item.paidCopilotAssigned !== null &&
+        item.paidCopilotAssigned > 0
+      ) ||
+      (
+        item.teamsPremiumAssigned !== null &&
+        item.teamsPremiumAssigned > 0
+      ),
+  );
+
+  if (items.length === 0) {
+    return unavailableDepartmentInventory(
+      "No released positive department license assignments are available.",
+    );
+  }
+
+  const sortedItems = [...items].sort(
+    (left, right) => {
+
+      const leftTotal =
+        (left.paidCopilotAssigned ?? 0) +
+        (left.teamsPremiumAssigned ?? 0);
+
+      const rightTotal =
+        (right.paidCopilotAssigned ?? 0) +
+        (right.teamsPremiumAssigned ?? 0);
+
+      return (
+        rightTotal - leftTotal ||
+        left.department.localeCompare(
+          right.department,
+          "en",
+        ) ||
+        left.departmentId -
+          right.departmentId
+      );
+    },
+  );
+
+  return {
+    items: sortedItems,
+
+    snapshotDate: mapped.snapshotDate,
+
+    unavailableReason: null,
+  };
+}
+
 
 
 /* =========================================

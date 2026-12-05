@@ -2,7 +2,6 @@
 import {
   LayoutDashboard,
   ChartNoAxesCombined,
-  MessageSquare,
   ChartColumn,
   Users,
   Activity,
@@ -30,7 +29,6 @@ export const APP_ROUTES = {
 
   // Analytics Routes
 
-  COPILOT_CHAT: "/analytics/copilot-chat",
   COPILOT_PAID: "/analytics/copilot-paid",
   TEAMS_PREMIUM: "/analytics/teams-premium",
   ADOPTION_ENGAGEMENT: "/analytics/adoption-engagement",
@@ -122,16 +120,6 @@ export const navigationSections: NavigationSection[] = [
 
     items: [
       {
-        id: "copilot-chat",
-        label: "Copilot Chat (Free)",
-        path: APP_ROUTES.COPILOT_CHAT,
-        icon: MessageSquare,
-        iconColor: "#FFFFFF",
-        iconBackground: "#2563EB",
-        description: "Free Copilot Chat usage analytics",
-      },
-
-      {
         id: "copilot-paid",
         label: "M365 Copilot (Paid)",
         path: APP_ROUTES.COPILOT_PAID,
@@ -148,7 +136,7 @@ export const navigationSections: NavigationSection[] = [
         icon: Users,
         iconColor: "#FFFFFF",
         iconBackground: "#7C3AED",
-        description: "Teams Premium adoption and usage",
+        description: "Teams Premium license and allocation analytics",
       },
 
       {

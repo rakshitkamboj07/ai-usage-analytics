@@ -892,11 +892,24 @@ def _sync_department_licenses(
     snapshot_date: date,
 ) -> int:
 
+    from app.models import DepartmentLicenseDetail
+
     department_sizes = defaultdict(int)
-
     assigned_counts = defaultdict(int)
-
     organization_assigned = defaultdict(int)
+
+    detailed_persistence_approved = all(
+        flag is True
+        for flag in (
+            settings.GRAPH_SYNC_LIVE_ENABLED,
+            settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+            settings.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED,
+            settings.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED,
+        )
+    )
+
+    # Calculate department license assignments
+    # from actual Microsoft Graph directory data.
 
     for user in directory_users:
 
@@ -905,15 +918,11 @@ def _sync_department_licenses(
         )
 
         if department is not None:
-
             department_sizes[department] += 1
 
-        assignments = user.get(
-            "assignedLicenses"
-        )
+        assignments = user.get("assignedLicenses")
 
         if not isinstance(assignments, list):
-
             raise GraphSyncError(
                 "Invalid or missing license assignments."
             )
@@ -923,7 +932,6 @@ def _sync_department_licenses(
         for assignment in assignments:
 
             if not isinstance(assignment, dict):
-
                 raise GraphSyncError(
                     "Invalid license assignment record."
                 )
@@ -938,16 +946,95 @@ def _sync_department_licenses(
         for sku_id in assigned_skus:
 
             if sku_id not in tools_by_sku:
-
                 continue
 
             organization_assigned[sku_id] += 1
 
             if department is not None:
-
                 assigned_counts[
                     (department, sku_id)
                 ] += 1
+
+    # Maintain a separate, latest-only detailed
+    # inventory snapshot.
+
+    if detailed_persistence_approved:
+
+        latest_detail_snapshot = db.scalar(
+            select(
+                func.max(
+                    DepartmentLicenseDetail.snapshot_date
+                )
+            )
+        )
+
+        if (
+            latest_detail_snapshot is not None
+            and snapshot_date < latest_detail_snapshot
+        ):
+            raise GraphSyncError(
+                "Older department license inventory "
+                "cannot replace the latest snapshot."
+            )
+
+    # Remove previous detailed inventory.
+    # When persistence approval is disabled,
+    # the detailed table remains empty after sync.
+
+    db.execute(
+        delete(DepartmentLicenseDetail)
+    )
+
+    if detailed_persistence_approved:
+
+        for department, total_users in (
+            department_sizes.items()
+        ):
+
+            if total_users <= 0:
+                raise GraphSyncError(
+                    "Invalid department population."
+                )
+
+            department_record = _get_department(
+                db,
+                department,
+            )
+
+            for sku_id, tool in tools_by_sku.items():
+
+                assigned_seats = assigned_counts.get(
+                    (department, sku_id),
+                    0,
+                )
+
+                if (
+                    assigned_seats < 0
+                    or assigned_seats > total_users
+                ):
+                    raise GraphSyncError(
+                        "Invalid department license count."
+                    )
+
+                statement = insert(
+                    DepartmentLicenseDetail
+                ).values(
+                    department_id=department_record.id,
+                    tool_id=tool.id,
+                    snapshot_date=snapshot_date,
+                    assigned_seats=assigned_seats,
+                    directory_users=total_users,
+                )
+
+                db.execute(statement)
+
+        logger.info(
+            "Approved detailed department license "
+            "inventory synchronized."
+        )
+
+    # Preserve the existing privacy-filtered
+    # department license inventory.
 
     tool_ids = [
         tool.id
@@ -975,7 +1062,6 @@ def _sync_department_licenses(
         ):
 
             if total_users < _MIN_GROUP_SIZE:
-
                 continue
 
             assigned_seats = assigned_counts.get(
@@ -989,7 +1075,6 @@ def _sync_department_licenses(
             )
 
             if protected_count is None:
-
                 continue
 
             eligible_groups.append(

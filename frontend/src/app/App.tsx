@@ -45,10 +45,6 @@ const Dashboard = lazy(
   () => import("../features/dashboard/Dashboard"),
 );
 
-const CopilotChat = lazy(
-  () => import("../pages/copilot-chat/CopilotChat"),
-);
-
 const CopilotPaid = lazy(
   () => import("../pages/copilot-paid/CopilotPaid"),
 );
@@ -63,7 +59,6 @@ const Recommendations = lazy(
 
 const implementedRoutes = new Set<string>([
   APP_ROUTES.DASHBOARD,
-  APP_ROUTES.COPILOT_CHAT,
   APP_ROUTES.COPILOT_PAID,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
@@ -379,28 +374,22 @@ function ApplicationRoutes({
           />
 
           <Route
-            path={APP_ROUTES.COPILOT_CHAT}
-            element={
-              previewMode ? (
-                <PreviewUnavailable />
-              ) : (
-                <LazyPage>
-                  <CopilotChat />
-                </LazyPage>
-              )
-            }
-          />
-
-          <Route
             path={APP_ROUTES.COPILOT_PAID}
             element={
-              previewMode ? (
-                <PreviewUnavailable />
-              ) : (
-                <LazyPage>
-                  <CopilotPaid />
-                </LazyPage>
-              )
+              <LazyPage>
+                <CopilotPaid
+                  access={{
+                    enabled:
+                      previewMode &&
+                      cacheScope !== null,
+
+                    cacheScope:
+                      cacheScope ?? "disabled",
+
+                    canViewCosts: false,
+                  }}
+                />
+              </LazyPage>
             }
           />
 
@@ -427,16 +416,6 @@ function ApplicationRoutes({
                   <Recommendations />
                 </LazyPage>
               )
-            }
-          />
-
-          <Route
-            path="/copilot-chat"
-            element={
-              <Navigate
-                to={APP_ROUTES.COPILOT_CHAT}
-                replace
-              />
             }
           />
 

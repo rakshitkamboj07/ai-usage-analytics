@@ -1,4 +1,3 @@
-
 /* =========================================
    AI Usage Pulse - Analytics API Contracts
 
@@ -19,18 +18,8 @@
    Shared Analytics Types
    ========================================= */
 
-/**
- * ISO calendar date: YYYY-MM-DD.
- * Runtime validation is required.
- */
 export type IsoDate = string;
 
-/**
- * Decimal serialized as a JSON string by
- * Pydantic's default JSON serialization.
- *
- * Preserve precision until presentation.
- */
 export type DecimalString = string;
 
 export type NullableNumber = number | null;
@@ -210,6 +199,18 @@ export interface DepartmentBreakdown
 
 /* =========================================
    SECTION 04 - Department License Analytics
+
+   Shared response structure for:
+
+   - Protected department license inventory.
+   - Administrator-only detailed inventory.
+
+   The endpoints have separate authorization
+   and runtime privacy validation policies.
+
+   Detailed inventory may contain department
+   populations and assignment counts below 10
+   when backend privacy approval is enabled.
    ========================================= */
 
 export interface DepartmentLicenseUsage {
@@ -501,7 +502,14 @@ export interface AnalyticsEndpointResponses {
   readonly "/dashboard/departments":
     DepartmentBreakdown;
 
+  // Standard protected inventory.
+  // Analytics.Reader or Analytics.Admin.
   readonly "/dashboard/department-licenses":
+    DepartmentLicenseBreakdown;
+
+  // Detailed department inventory.
+  // Analytics.Admin and privacy approval required.
+  readonly "/dashboard/department-licenses/detail":
     DepartmentLicenseBreakdown;
 
   readonly "/usage/summary":
@@ -539,8 +547,19 @@ export type AnalyticsEndpointResponse<
      be summed into monthly unique users.
    - Application user counts may overlap.
    - Cost totals must remain currency-specific.
+   - Detailed department license inventory
+     requires administrator authorization.
+   - Protected and detailed inventory must
+     use separate runtime validation policies.
+   - Detailed inventory must not be shared
+     across authenticated user sessions.
+   - Small department counts may carry
+     indirect identification risks.
 
    Employee-level leaderboard contracts
    are intentionally excluded pending
    information security clarification.
+
+   Backend authorization and privacy
+   approval remain authoritative.
    ========================================= */

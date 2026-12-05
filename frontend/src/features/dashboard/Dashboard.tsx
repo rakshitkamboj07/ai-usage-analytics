@@ -35,7 +35,8 @@ import { useDashboardData } from "./useDashboardData";
 
 import {
   mapLicenseInventoryChart,
-  mapDepartmentLicenseChart,
+  mapPositiveDepartmentLicenseChart,
+  mapDepartmentLicenseDetailChart,
   mapDepartmentAssignmentRate,
   mapCopilotEngagementOverview,
   mapEngagementChart,
@@ -335,12 +336,43 @@ export default function Dashboard({
       dashboard.sections.departmentLicenses.status,
     );
 
-  const departmentLicenseChart =
-    mapDepartmentLicenseChart(
+  const protectedDepartmentLicenseChart =
+    mapPositiveDepartmentLicenseChart(
       departmentLicenseStatus === "success"
         ? successfulData
         : null,
     );
+
+  const departmentLicenseDetailStatus =
+    resolveSectionStatus(
+      dashboard.status,
+      dashboard.sections.departmentLicenseDetail.status,
+    );
+
+  const detailedDepartmentLicenseChart =
+    mapDepartmentLicenseDetailChart(
+      successfulData,
+
+      departmentLicenseDetailStatus === "success"
+        ? dashboard.departmentLicenseDetail
+        : null,
+    );
+
+  const useDetailedDepartmentInventory =
+    dashboard.status === "success" &&
+    access?.isAdmin === true &&
+    access?.canViewDepartmentLicenseDetail === true &&
+    departmentLicenseDetailStatus === "success" &&
+    dashboard.departmentLicenseDetail !== null &&
+    hasChartItems(
+      detailedDepartmentLicenseChart.items,
+      detailedDepartmentLicenseChart.unavailableReason,
+    );
+
+  const departmentLicenseChart =
+    useDetailedDepartmentInventory
+      ? detailedDepartmentLicenseChart
+      : protectedDepartmentLicenseChart;
 
   const departmentAssignmentRate =
     mapDepartmentAssignmentRate(
@@ -586,7 +618,10 @@ export default function Dashboard({
     /* Department License Inventory */
 
     if (
-      departmentLicenseStatus === "success" &&
+      (
+        useDetailedDepartmentInventory ||
+        departmentLicenseStatus === "success"
+      ) &&
       hasChartItems(
         departmentLicenseChart.items,
         departmentLicenseChart.unavailableReason,
@@ -598,6 +633,9 @@ export default function Dashboard({
         content: (
           <DepartmentLicenseChart
             inventoryMode={true}
+            detailedInventory={
+              useDetailedDepartmentInventory
+            }
             data={departmentLicenseChart.items}
             snapshotDate={
               departmentLicenseChart.snapshotDate
@@ -804,6 +842,10 @@ export default function Dashboard({
     {
       name: "Department license analytics",
       state: dashboard.sections.departmentLicenses,
+    },
+    {
+      name: "Detailed department license analytics",
+      state: dashboard.sections.departmentLicenseDetail,
     },
   ].filter(
     (section) =>

@@ -1,3 +1,4 @@
+
 import type {
   DashboardAnalyticsViewModel,
 } from "./dashboard.mapper";
@@ -94,8 +95,6 @@ export interface PromptVolumeChartData {
     readonly string[];
 }
 
-const MINIMUM_DISPLAY_GROUP_SIZE = 10;
-
 /* =========================================
    Unavailable Historical Trend State
    ========================================= */
@@ -175,6 +174,7 @@ function unavailablePromptVolume(
 export function mapHistoricalTrendChart(
   dashboard: DashboardAnalyticsViewModel | null,
 ): HistoricalTrendChartData {
+
   if (dashboard === null) {
     return unavailableTrend(
       "Copilot historical analytics are currently unavailable.",
@@ -212,19 +212,25 @@ export function mapHistoricalTrendChart(
   let unavailableObservations = 0;
 
   for (const observation of snapshot.observations) {
+
     const count = observation.active_users;
 
     /*
-     * Backend privacy enforcement remains
-     * authoritative.
+     * Accept exact organization-level counts
+     * released by the backend.
+     *
+     * Do not apply an additional frontend
+     * minimum population threshold.
+     *
+     * Preserve genuine zero and null values.
      */
 
     const users =
       count !== null &&
-      count > 0 &&
-      count < MINIMUM_DISPLAY_GROUP_SIZE
-        ? null
-        : count;
+      Number.isSafeInteger(count) &&
+      count >= 0
+        ? count
+        : null;
 
     if (users === null) {
       unavailableObservations += 1;
@@ -333,14 +339,21 @@ export function mapEngagementIntensityTrend(
     let intensity: number | null = null;
 
     /*
-     * Preserve the backend-calculated value.
+     * Accept backend-calculated intensity
+     * for any positive active-user population.
+     *
+     * Backend release controls remain
+     * authoritative.
+     *
      * Never reconstruct suppressed values.
+     * Zero active users cannot produce
+     * a valid engagement intensity.
      */
 
     if (
       activeUsers !== null &&
       Number.isSafeInteger(activeUsers) &&
-      activeUsers >= MINIMUM_DISPLAY_GROUP_SIZE &&
+      activeUsers > 0 &&
       prompts !== null &&
       Number.isSafeInteger(prompts) &&
       prompts >= 0 &&
@@ -433,11 +446,6 @@ export function mapPromptVolumeTrend(
     );
   }
 
-  /*
-   * Prompt availability must be explicitly
-   * confirmed by the backend response.
-   */
-
   if (!snapshot.prompts_data_available) {
     return unavailablePromptVolume(
       "Historical prompt volume is unavailable or not approved for release.",
@@ -458,14 +466,12 @@ export function mapPromptVolumeTrend(
     let prompts: number | null = null;
 
     /*
-     * Display only validated organization-level
+     * Display validated organization-level
      * prompt counts released by the backend.
      *
-     * Prompt totals may be independently released
-     * under the approved backend privacy exception.
-     *
      * Active-user availability is not required
-     * for displaying an already released prompt total.
+     * for displaying independently released
+     * prompt totals.
      *
      * Preserve genuine zero values.
      * Never reconstruct suppressed counts.
@@ -490,11 +496,6 @@ export function mapPromptVolumeTrend(
       prompts,
     });
   }
-
-  /*
-   * Do not display an entirely unavailable
-   * or privacy-suppressed chart.
-   */
 
   if (availableObservations === 0) {
     return unavailablePromptVolume(
@@ -532,6 +533,10 @@ export function mapPromptVolumeTrend(
    - Preserve original reporting dates.
    - Preserve unavailable values as null.
    - Preserve confirmed zero values.
+   - Accept exact organization-level counts
+     released by the backend.
+   - No additional frontend minimum
+     population threshold.
    - Never fabricate historical observations.
    - Never interpolate suppressed values.
    - Never convert missing values to zero.
@@ -539,6 +544,8 @@ export function mapPromptVolumeTrend(
      unique active-user counts.
    - Never independently calculate
      engagement intensity in the frontend.
+   - Engagement intensity requires a
+     positive active-user population.
    - Never reconstruct missing prompt counts.
    - Display independently released prompt
      totals only when provided by the backend.

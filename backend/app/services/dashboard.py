@@ -397,19 +397,31 @@ def _get_historical_copilot_trend(
         active = row.active_users
         enabled = row.enabled_users
 
-        # Existing active-user privacy protections
-        # remain mandatory.
-        if (
-            type(active) is not int
-            or type(enabled) is not int
-            or enabled < minimum
-            or enabled > max_integer
-            or active < 0
-            or active > enabled
-            or active > max_integer
-            or 0 < active < minimum
-            or 0 < enabled - active < minimum
-        ):
+        exact_counts_approved = (
+            settings.PRIVACY_HISTORICAL_EXACT_COUNTS_APPROVED
+            is True
+        )
+
+        # Numeric integrity validation always applies.
+        valid_population = (
+            type(active) is int
+            and type(enabled) is int
+            and 0 <= enabled <= max_integer
+            and 0 <= active <= enabled
+        )
+
+        # Preserve the default population privacy policy.
+        protected_population = (
+            valid_population
+            and enabled >= minimum
+            and not (0 < active < minimum)
+            and not (0 < enabled - active < minimum)
+        )
+
+        if not valid_population:
+            active = None
+
+        elif not exact_counts_approved and not protected_population:
             active = None
 
         adoption_rate = None
@@ -417,7 +429,7 @@ def _get_historical_copilot_trend(
         if (
             active is not None
             and type(enabled) is int
-            and minimum <= enabled <= max_integer
+            and 0 < enabled <= max_integer
             and 0 <= active <= enabled
         ):
             adoption_rate = round(
@@ -429,13 +441,11 @@ def _get_historical_copilot_trend(
         engagement_intensity = None
 
         population_eligible = (
-            active is not None
+            protected_population
+            and active is not None
             and active >= minimum
         )
 
-        # Organization-level prompt totals can be
-        # released independently only when the
-        # dedicated privacy exception is approved.
         if (
             prompts_release_approved
             and (
@@ -452,9 +462,17 @@ def _get_historical_copilot_trend(
             ):
                 prompts_submitted = raw_prompts
 
-                # Engagement intensity must never
-                # use suppressed active-user counts.
-                if population_eligible:
+                if (
+                    active is not None
+                    and active > 0
+                    and (
+                        population_eligible
+                        or (
+                            exact_counts_approved
+                            and independent_prompts_approved
+                        )
+                    )
+                ):
                     engagement_intensity = round(
                         prompts_submitted / active,
                         2,
@@ -830,6 +848,160 @@ def get_department_license_breakdown(
         source_limitations=limitations,
     )
 
+# ============================================================
+# DETAILED DEPARTMENT LICENSE INVENTORY
+# ============================================================
+
+def get_department_license_detail(
+    db: Session,
+) -> DepartmentLicenseBreakdown:
+
+    from app.models import DepartmentLicenseDetail
+
+    limitations = [
+        "Department license inventory is based on "
+        "Microsoft Graph directory assignments.",
+        "Assigned license seats do not represent "
+        "active employee usage.",
+        "Detailed inventory is restricted to "
+        "authorized analytics administrators.",
+        "Small department counts may carry "
+        "indirect identification risks.",
+    ]
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED,
+        settings.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED,
+    )
+
+    if not all(
+        control is True
+        for control in required_controls
+    ):
+
+        return DepartmentLicenseBreakdown(
+            departments=[],
+            source_limitations=[
+                *limitations,
+                "Detailed department license release "
+                "is not approved.",
+            ],
+        )
+
+    snapshot_date = _latest_inventory_date(db)
+
+    if snapshot_date is None:
+
+        return DepartmentLicenseBreakdown(
+            departments=[],
+            source_limitations=[
+                *limitations,
+                "License inventory snapshot is unavailable.",
+            ],
+        )
+
+    rows = db.execute(
+        select(
+            Department.id.label("department_id"),
+            Department.name.label("department"),
+            Tool.id.label("tool_id"),
+            Tool.name.label("tool_name"),
+            Tool.product_category,
+            DepartmentLicenseDetail.snapshot_date,
+            DepartmentLicenseDetail.directory_users,
+            DepartmentLicenseDetail.assigned_seats,
+        )
+        .join(
+            DepartmentLicenseDetail,
+            DepartmentLicenseDetail.department_id
+            == Department.id,
+        )
+        .join(
+            Tool,
+            Tool.id == DepartmentLicenseDetail.tool_id,
+        )
+        .join(
+            LicenseInventory,
+            (
+                LicenseInventory.tool_id == Tool.id
+            )
+            & (
+                LicenseInventory.snapshot_date
+                == DepartmentLicenseDetail.snapshot_date
+            ),
+        )
+        .where(
+            DepartmentLicenseDetail.snapshot_date
+            == snapshot_date,
+            LicenseInventory.snapshot_date
+            == snapshot_date,
+            DepartmentLicenseDetail.directory_users > 0,
+            Tool.product_category.in_(
+                _SUPPORTED_CATEGORIES
+            ),
+            Tool.graph_sku_id.is_not(None),
+            Tool.is_active.is_(True),
+        )
+        .order_by(
+            Department.name,
+            Tool.name,
+        )
+    ).all()
+
+    departments = []
+
+    for row in rows:
+
+        denominator = row.directory_users
+        assigned_seats = row.assigned_seats
+
+        if (
+            type(denominator) is not int
+            or type(assigned_seats) is not int
+            or denominator <= 0
+            or assigned_seats < 0
+            or assigned_seats > denominator
+        ):
+
+            return DepartmentLicenseBreakdown(
+                departments=[],
+                source_limitations=[
+                    *limitations,
+                    "Detailed inventory contains "
+                    "invalid aggregate records.",
+                ],
+            )
+
+        departments.append(
+            DepartmentLicenseUsage(
+                department_id=row.department_id,
+                department=row.department,
+                tool_id=row.tool_id,
+                tool_name=row.tool_name,
+                product_category=row.product_category,
+                snapshot_date=row.snapshot_date,
+                directory_users=denominator,
+                assigned_seats=assigned_seats,
+                assignment_percent=_percentage(
+                    assigned_seats,
+                    denominator,
+                ),
+            )
+        )
+
+    if not departments:
+
+        limitations.append(
+            "Detailed department license inventory "
+            "is not available for the latest snapshot."
+        )
+
+    return DepartmentLicenseBreakdown(
+        departments=departments,
+        source_limitations=limitations,
+    )
 
 # ============================================================
 # TOP USERS - PRIVACY RESTRICTED

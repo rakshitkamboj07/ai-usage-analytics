@@ -19,6 +19,14 @@ import type {
 
    Supports existing illustrative charts
    and validated backend license inventory.
+
+   Inventory mode provides:
+   - Horizontal grouped bars.
+   - Scrollable department list.
+   - Positive assignment filtering.
+   - Dynamic chart height.
+   - Missing value preservation.
+   - Protected and administrator inventory.
    ========================================= */
 
 /* =========================================
@@ -55,6 +63,8 @@ interface InventoryDepartmentLicenseChartProps {
 
   readonly snapshotDate?: string | null;
 
+  readonly detailedInventory?: boolean;
+
   readonly isIllustrative?: false;
 
   readonly isLoading?: boolean;
@@ -66,12 +76,38 @@ type DepartmentLicenseChartProps =
   | LegacyDepartmentLicenseChartProps
   | InventoryDepartmentLicenseChartProps;
 
+interface DepartmentLicenseChartRow {
+  readonly department: string;
+
+  readonly assigned?: number;
+
+  readonly active?: number;
+
+  readonly paidCopilotAssigned?: number | null;
+
+  readonly teamsPremiumAssigned?: number | null;
+}
+
 /* =========================================
-   SECTION 02 - Number Formatting
+   SECTION 02 - Chart Configuration
    ========================================= */
+
+const CHART_ROW_HEIGHT = 64;
+
+const MINIMUM_CHART_HEIGHT = 220;
+
+const MAXIMUM_VIEWPORT_HEIGHT = 380;
+
+const PAID_COPILOT_COLOR = "#2563EB";
+
+const TEAMS_PREMIUM_COLOR = "#0D9488";
 
 const numberFormatter =
   new Intl.NumberFormat("en-US");
+
+/* =========================================
+   SECTION 03 - Number Validation
+   ========================================= */
 
 function isValidCount(
   value: number | null,
@@ -85,8 +121,37 @@ function isValidCount(
   );
 }
 
+function hasPositiveAssignments(
+  item: DepartmentLicenseInventoryItem,
+): boolean {
+  return (
+    (
+      item.paidCopilotAssigned !== null &&
+      item.paidCopilotAssigned > 0
+    ) ||
+    (
+      item.teamsPremiumAssigned !== null &&
+      item.teamsPremiumAssigned > 0
+    )
+  );
+}
+
+function formatTooltipValue(
+  value: unknown,
+): string {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 0
+  ) {
+    return "Unavailable";
+  }
+
+  return numberFormatter.format(value);
+}
+
 /* =========================================
-   SECTION 03 - Snapshot Date Formatting
+   SECTION 04 - Snapshot Date Formatting
    ========================================= */
 
 function formatSnapshotDate(
@@ -122,7 +187,7 @@ function formatSnapshotDate(
 }
 
 /* =========================================
-   SECTION 04 - Inventory Row Validation
+   SECTION 05 - Inventory Row Validation
    ========================================= */
 
 function isValidInventoryItem(
@@ -144,7 +209,99 @@ function isValidInventoryItem(
 }
 
 /* =========================================
-   SECTION 05 - Main Chart Component
+   SECTION 06 - Department Ordering
+
+   Missing counts remain null.
+
+   Zero substitution is used only for
+   ordering, not for displayed metrics.
+   ========================================= */
+
+function compareInventoryItems(
+  left: DepartmentLicenseInventoryItem,
+  right: DepartmentLicenseInventoryItem,
+): number {
+  const leftTotal =
+    (left.paidCopilotAssigned ?? 0) +
+    (left.teamsPremiumAssigned ?? 0);
+
+  const rightTotal =
+    (right.paidCopilotAssigned ?? 0) +
+    (right.teamsPremiumAssigned ?? 0);
+
+  return (
+    rightTotal - leftTotal ||
+    left.department.localeCompare(
+      right.department,
+      "en",
+    ) ||
+    left.departmentId -
+      right.departmentId
+  );
+}
+
+/* =========================================
+   SECTION 07 - Department Label Formatting
+   ========================================= */
+
+interface DepartmentLabelProps {
+  readonly x?: number;
+  readonly y?: number;
+  readonly payload?: {
+    readonly value?: string;
+  };
+}
+
+function DepartmentLabel({
+  x = 0,
+  y = 0,
+  payload,
+}: DepartmentLabelProps) {
+  const label = String(payload?.value ?? "").trim();
+
+  return (
+    <foreignObject
+      x={x - 172}
+      y={y - 30}
+      width={168}
+      height={60}
+    >
+      <div
+        title={label}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          height: "100%",
+          width: "100%",
+          paddingRight: "4px",
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        <span
+          style={{
+            fontSize: "12px",
+            fontWeight: 500,
+            lineHeight: "15px",
+            color: "#1E293B",
+            textAlign: "right",
+            overflowWrap: "anywhere",
+            display: "-webkit-box",
+            WebkitLineClamp: 4,
+            WebkitBoxOrient: "vertical",
+            overflow: "hidden",
+          }}
+        >
+          {label}
+        </span>
+      </div>
+    </foreignObject>
+  );
+}
+
+/* =========================================
+   SECTION 08 - Main Chart Component
    ========================================= */
 
 export default function DepartmentLicenseChart(
@@ -162,6 +319,10 @@ export default function DepartmentLicenseChart(
   const inventoryMode =
     props.inventoryMode === true;
 
+  const detailedInventory =
+    props.inventoryMode === true &&
+    props.detailedInventory === true;
+
   const snapshotDate =
     props.inventoryMode === true
       ? formatSnapshotDate(
@@ -173,6 +334,10 @@ export default function DepartmentLicenseChart(
     props.inventoryMode === true
       ? props.data
       : [];
+
+  /* =======================================
+     Validate Inventory Records
+     ======================================= */
 
   const hasInvalidInventory =
     inventoryData.some(
@@ -187,61 +352,114 @@ export default function DepartmentLicenseChart(
       ),
     ).size !== inventoryData.length;
 
-  /*
-   * Reject inconsistent inventory instead
-   * of displaying misleading partial totals.
-   */
+  const hasDuplicateDepartmentNames =
+    new Set(
+      inventoryData.map(
+        (item) => item.department.trim(),
+      ),
+    ).size !== inventoryData.length;
+
+  const hasInvalidRecords =
+    hasInvalidInventory ||
+    hasDuplicateDepartments ||
+    hasDuplicateDepartmentNames;
+
+  /* =======================================
+     Filter Positive License Assignments
+
+     Departments with only zero or missing
+     assignments are excluded.
+
+     Null values remain unavailable.
+     ======================================= */
 
   const validInventory =
-    hasInvalidInventory ||
-    hasDuplicateDepartments
+    hasInvalidRecords
       ? []
-      : inventoryData.filter(
-          (item) =>
-            item.paidCopilotAssigned !== null ||
-            item.teamsPremiumAssigned !== null,
-        );
+      : inventoryData
+          .filter(hasPositiveAssignments)
+          .sort(compareInventoryItems);
 
-  interface DepartmentLicenseChartRow {
-    readonly department: string;
-    readonly assigned?: number;
-    readonly active?: number;
-    readonly paidCopilotAssigned?: number | null;
-    readonly teamsPremiumAssigned?: number | null;
-  }
+  /* =======================================
+     Prepare Chart Rows
+     ======================================= */
 
   const chartData: DepartmentLicenseChartRow[] =
     props.inventoryMode === true
       ? validInventory.map((item) => ({
           department: item.department,
+
           paidCopilotAssigned:
             item.paidCopilotAssigned,
+
           teamsPremiumAssigned:
             item.teamsPremiumAssigned,
         }))
       : props.data.map((item) => ({
           department: item.department,
+
           assigned: item.assigned,
+
           active: item.active,
         }));
 
+  /* =======================================
+     Missing Inventory Detection
+     ======================================= */
+
   const hasMissingInventory =
     inventoryMode &&
-    (
-      validInventory.length !==
-        inventoryData.length ||
-      validInventory.some(
-        (item) =>
-          item.paidCopilotAssigned === null ||
-          item.teamsPremiumAssigned === null,
-      )
+    inventoryData.some(
+      (item) =>
+        item.paidCopilotAssigned === null ||
+        item.teamsPremiumAssigned === null,
     );
 
+  const excludedDepartmentCount =
+    inventoryMode && !hasInvalidRecords
+      ? inventoryData.length -
+        validInventory.length
+      : 0;
+
+  /* =======================================
+     Dynamic Chart Dimensions
+
+     All departments remain accessible.
+
+     The viewport stays compact while
+     the internal chart grows vertically.
+     ======================================= */
+
+  const chartHeight =
+    inventoryMode
+      ? Math.max(
+          MINIMUM_CHART_HEIGHT,
+
+          chartData.length *
+            CHART_ROW_HEIGHT + 45,
+        )
+      : 244;
+
+  const viewportHeight =
+    inventoryMode
+      ? Math.min(
+          chartHeight,
+          MAXIMUM_VIEWPORT_HEIGHT,
+        )
+      : 244;
+
+  const isScrollable =
+    inventoryMode &&
+    chartHeight > viewportHeight;
+
   const emptyMessage =
-    hasInvalidInventory ||
-    hasDuplicateDepartments
+    hasInvalidRecords
       ? "Department license inventory contains inconsistent records."
       : unavailableReason;
+
+  /* =======================================
+     Render Chart
+     ======================================= */
 
   return (
     <section
@@ -249,7 +467,7 @@ export default function DepartmentLicenseChart(
       aria-busy={isLoading}
       className="
         flex h-full min-h-[340px]
-        min-w-0 flex-col
+        w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4 shadow-sm
       "
@@ -260,11 +478,11 @@ export default function DepartmentLicenseChart(
 
       <div
         className="
-          mb-4 flex flex-wrap
+          mb-3 flex shrink-0 flex-wrap
           items-start justify-between gap-2
         "
       >
-        <div>
+        <div className="min-w-0">
           <h2
             className="
               text-[15px] font-bold
@@ -297,6 +515,18 @@ export default function DepartmentLicenseChart(
                 {snapshotDate}
               </p>
             )}
+
+          {inventoryMode &&
+            detailedInventory && (
+              <p
+                className="
+                  mt-1 text-[10px]
+                  font-medium text-slate-600
+                "
+              >
+                Detailed administrator inventory
+              </p>
+            )}
         </div>
 
         {!inventoryMode &&
@@ -316,42 +546,272 @@ export default function DepartmentLicenseChart(
       </div>
 
       {/* =================================
-          Dynamic Grouped Bar Chart
+          Department Count and Legend
+
+          Legend remains visible while
+          scrolling through departments.
           ================================= */}
 
-      <div
-        className="
-          h-[244px] w-full min-w-0
-        "
-      >
-        {isLoading ? (
+      {inventoryMode &&
+        !isLoading &&
+        chartData.length > 0 && (
           <div
-            role="status"
             className="
-              flex h-full items-center
-              justify-center px-4
-              text-center text-sm
-              text-slate-500
+              mb-3 flex shrink-0 flex-wrap
+              items-center justify-between
+              gap-x-3 gap-y-2
             "
           >
-            Loading department license inventory...
+            <span
+              className="
+                text-[11px] font-medium
+                text-slate-600
+              "
+            >
+              {numberFormatter.format(
+                chartData.length,
+              )}{" "}
+              {chartData.length === 1
+                ? "department"
+                : "departments"}
+            </span>
+
+            <div
+              className="
+                flex flex-wrap items-center
+                gap-x-3 gap-y-1
+              "
+            >
+              <div
+                className="
+                  flex items-center gap-1.5
+                "
+              >
+                <span
+                  aria-hidden="true"
+                  className="
+                    h-2.5 w-2.5
+                    rounded-sm bg-[#2563EB]
+                  "
+                />
+
+                <span
+                  className="
+                    text-[10px]
+                    text-slate-600
+                  "
+                >
+                  Paid Copilot
+                </span>
+              </div>
+
+              <div
+                className="
+                  flex items-center gap-1.5
+                "
+              >
+                <span
+                  aria-hidden="true"
+                  className="
+                    h-2.5 w-2.5
+                    rounded-sm bg-[#0D9488]
+                  "
+                />
+
+                <span
+                  className="
+                    text-[10px]
+                    text-slate-600
+                  "
+                >
+                  Teams Premium
+                </span>
+              </div>
+            </div>
           </div>
-        ) : chartData.length === 0 ? (
+        )}
+
+      {/* =================================
+          Loading State
+          ================================= */}
+
+      {isLoading ? (
+        <div
+          role="status"
+          className="
+            flex min-h-[220px]
+            items-center justify-center
+            px-4 text-center text-sm
+            text-slate-500
+          "
+        >
+          Loading department license inventory...
+        </div>
+      ) : chartData.length === 0 ? (
+
+        /* =================================
+            Empty State
+            ================================= */
+
+        <div
+          role="status"
+          className="
+            flex min-h-[220px]
+            items-center justify-center
+            px-4 text-center text-sm
+            text-slate-500
+          "
+        >
+          {emptyMessage}
+        </div>
+
+      ) : inventoryMode ? (
+
+        /* =================================
+            Scrollable Horizontal Inventory
+            ================================= */
+
+        <div
+          role="region"
+          aria-label="Department license assignment chart"
+          tabIndex={isScrollable ? 0 : undefined}
+          className="
+            relative w-full min-w-0
+            shrink-0 overflow-y-auto
+            overflow-x-hidden
+            rounded-md pr-1
+            focus-visible:outline
+            focus-visible:outline-2
+            focus-visible:outline-blue-500
+          "
+          style={{
+            height: viewportHeight,
+
+            scrollbarWidth: "thin",
+          }}
+        >
           <div
-            role="status"
-            className="
-              flex h-full items-center
-              justify-center px-4
-              text-center text-sm
-              text-slate-500
-            "
+            className="w-full min-w-0"
+            style={{
+              height: chartHeight,
+            }}
           >
-            {emptyMessage}
+            <ResponsiveContainer
+              width="100%"
+              height={chartHeight}
+              minWidth={0}
+            >
+              <BarChart
+                layout="vertical"
+                data={chartData}
+                barGap={3}
+                barCategoryGap="25%"
+                margin={{
+                  top: 5,
+                  right: 15,
+                  left: 0,
+                  bottom: 8,
+                }}
+              >
+                <CartesianGrid
+                  horizontal={false}
+                  stroke="#E2E8F0"
+                  strokeDasharray="3 3"
+                />
+
+                <XAxis
+                  type="number"
+                  allowDecimals={false}
+                  domain={[0, "auto"]}
+                  tick={{
+                    fontSize: 10,
+                    fill: "#64748B",
+                  }}
+                  axisLine={{
+                    stroke: "#CBD5E1",
+                  }}
+                  tickLine={false}
+                  tickMargin={6}
+                  height={28}
+                />
+
+                <YAxis
+                  type="category"
+                  dataKey="department"
+                  width={180}
+                  interval={0}
+                  tick={<DepartmentLabel />}
+                  axisLine={false}
+                  tickLine={false}
+                  tickMargin={8}
+                />
+
+                <Tooltip
+                  filterNull={false}
+                  cursor={{
+                    fill: "#F1F5F9",
+                  }}
+                  contentStyle={{
+                    borderRadius: "8px",
+
+                    border:
+                      "1px solid #D7E0ED",
+
+                    fontSize: "12px",
+
+                    maxWidth: "260px",
+
+                    whiteSpace: "normal",
+                  }}
+                  formatter={
+                    formatTooltipValue
+                  }
+                  labelStyle={{
+                    fontWeight: 600,
+
+                    color: "#0F172A",
+                  }}
+                  isAnimationActive={false}
+                />
+
+                <Bar
+                  dataKey="paidCopilotAssigned"
+                  name="Paid Copilot"
+                  fill={PAID_COPILOT_COLOR}
+                  radius={[0, 4, 4, 0]}
+                  maxBarSize={15}
+                  isAnimationActive={false}
+                />
+
+                <Bar
+                  dataKey="teamsPremiumAssigned"
+                  name="Teams Premium"
+                  fill={TEAMS_PREMIUM_COLOR}
+                  radius={[0, 4, 4, 0]}
+                  maxBarSize={15}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
-        ) : (
+        </div>
+
+      ) : (
+
+        /* =================================
+            Existing Legacy Vertical Chart
+            ================================= */
+
+        <div
+          className="
+            h-[244px] w-full
+            min-w-0 shrink-0
+          "
+        >
           <ResponsiveContainer
             width="100%"
-            height="100%"
+            height={244}
+            minWidth={0}
           >
             <BarChart
               data={chartData}
@@ -402,23 +862,15 @@ export default function DepartmentLicenseChart(
                 }}
                 contentStyle={{
                   borderRadius: "8px",
+
                   border:
                     "1px solid #D7E0ED",
+
                   fontSize: "12px",
                 }}
-                formatter={(value) => {
-                  if (
-                    typeof value !== "number" ||
-                    !Number.isSafeInteger(value) ||
-                    value < 0
-                  ) {
-                    return "Unavailable";
-                  }
-
-                  return numberFormatter.format(
-                    value,
-                  );
-                }}
+                formatter={
+                  formatTooltipValue
+                }
               />
 
               <Legend
@@ -428,98 +880,120 @@ export default function DepartmentLicenseChart(
                 iconSize={9}
                 wrapperStyle={{
                   fontSize: "11px",
+
                   paddingBottom: "12px",
                 }}
               />
 
-              {inventoryMode ? (
-                <>
-                  <Bar
-                    dataKey="paidCopilotAssigned"
-                    name="Paid Copilot"
-                    fill="#2563EB"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={30}
-                    isAnimationActive={false}
-                  />
+              <Bar
+                dataKey="assigned"
+                name="Assigned"
+                fill={PAID_COPILOT_COLOR}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={30}
+                animationDuration={700}
+              />
 
-                  <Bar
-                    dataKey="teamsPremiumAssigned"
-                    name="Teams Premium"
-                    fill="#0D9488"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={30}
-                    isAnimationActive={false}
-                  />
-                </>
-              ) : (
-                <>
-                  <Bar
-                    dataKey="assigned"
-                    name="Assigned"
-                    fill="#2563EB"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={30}
-                    animationDuration={700}
-                  />
-
-                  <Bar
-                    dataKey="active"
-                    name="Active"
-                    fill="#0D9488"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={30}
-                    animationDuration={700}
-                  />
-                </>
-              )}
+              <Bar
+                dataKey="active"
+                name="Active"
+                fill={TEAMS_PREMIUM_COLOR}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={30}
+                animationDuration={700}
+              />
             </BarChart>
           </ResponsiveContainer>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* =================================
-          Missing Inventory Explanation
-          ================================= */}
-
-      {inventoryMode &&
-        !isLoading &&
-        chartData.length > 0 &&
-        hasMissingInventory && (
-          <p
-            className="
-              mt-2 text-[10px]
-              leading-relaxed
-              text-amber-700
-            "
-          >
-            Some department or product values
-            are unavailable or withheld.
-            Missing values do not represent
-            zero assignments.
-          </p>
-        )}
-
-      {/* =================================
-          Inventory Interpretation
+          Inventory Information
           ================================= */}
 
       {inventoryMode &&
         !isLoading &&
         chartData.length > 0 && (
-          <p
+          <div
             className="
-              mt-auto pt-3
-              text-[10px] leading-relaxed
-              text-slate-500
+              mt-3 shrink-0 space-y-1.5
+              border-t border-slate-100
+              pt-3
             "
           >
-            Assigned license seats do not
-            represent active or unique employees.
-            An employee may hold multiple licenses.
-            Only available aggregate records
-            are displayed.
-          </p>
+            {isScrollable && (
+              <p
+                className="
+                  text-[10px]
+                  font-medium text-slate-500
+                "
+              >
+                Scroll to view all{" "}
+                {numberFormatter.format(
+                  chartData.length,
+                )}{" "}
+                departments.
+              </p>
+            )}
+
+            {excludedDepartmentCount > 0 && (
+              <p
+                className="
+                  text-[10px]
+                  leading-relaxed
+                  text-slate-500
+                "
+              >
+                {numberFormatter.format(
+                  excludedDepartmentCount,
+                )}{" "}
+                departments without available
+                positive category totals are
+                excluded.
+              </p>
+            )}
+
+            {hasMissingInventory && (
+              <p
+                className="
+                  text-[10px]
+                  leading-relaxed
+                  text-amber-700
+                "
+              >
+                Some department or product
+                values are unavailable or
+                withheld. Missing values do
+                not represent zero assignments.
+              </p>
+            )}
+
+            <p
+              className="
+                text-[10px] leading-relaxed
+                text-slate-500
+              "
+            >
+              Assigned license seats do not
+              represent active or unique
+              employees. An employee may hold
+              multiple licenses.
+            </p>
+
+            {detailedInventory && (
+              <p
+                className="
+                  text-[10px] leading-relaxed
+                  text-slate-500
+                "
+              >
+                Restricted administrator
+                inventory. Small department
+                counts may carry indirect
+                identification risks.
+              </p>
+            )}
+          </div>
         )}
     </section>
   );
@@ -534,10 +1008,18 @@ export default function DepartmentLicenseChart(
    - No conversion of null into zero.
    - No negative license assignments.
    - Duplicate department IDs rejected.
+   - Duplicate department names rejected.
    - Invalid inventory records rejected.
    - Existing legacy chart contract retained.
    - Snapshot dates formatted using UTC.
    - Privacy-withheld values remain unavailable.
+   - Departments with positive available
+     assignments are displayed.
+   - No arbitrary department display limit.
+   - Scrollable chart supports larger
+     department inventories.
+   - Detailed inventory indicator does not
+     grant administrator access.
 
    Backend privacy controls remain the
    authoritative data release boundary.
