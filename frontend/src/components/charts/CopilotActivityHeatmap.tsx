@@ -494,13 +494,13 @@ function MonthCalendar({
       className="
         min-w-0 rounded-xl
         border border-slate-200
-        bg-slate-50/40 p-3
+        bg-slate-50/40 p-2.5
       "
     >
       <h3
         id={headingId}
         className="
-          mb-4 text-center
+          mb-2 text-center
           text-sm font-semibold
           text-slate-800
         "
@@ -514,7 +514,7 @@ function MonthCalendar({
           <div
             key={label}
             className="
-              pb-2 text-center
+              pb-1 text-center
               text-[10px] font-medium
               text-slate-600
             "
@@ -528,7 +528,7 @@ function MonthCalendar({
             return (
               <div
                 key={`empty-${index}`}
-                className="aspect-square"
+                className="h-[30px]"
                 aria-hidden="true"
               />
             );
@@ -585,15 +585,15 @@ function MonthCalendar({
                 );
               }}
               className={`
-                relative flex aspect-square
+                relative flex h-[30px]
                 min-w-0 cursor-pointer
                 items-center justify-center
                 rounded-md
                 text-[11px] font-semibold
                 tabular-nums outline-none
-                transition-transform
+                transition-[transform,box-shadow]
                 duration-150
-                hover:z-10 hover:scale-105
+                hover:z-10 hover:scale-105 hover:shadow-md
                 focus-visible:z-10
                 focus-visible:ring-2
                 focus-visible:ring-slate-800
@@ -761,7 +761,7 @@ function HeatmapContent({
 
       <div
         className="
-          mb-5 grid grid-cols-1
+          mb-3 grid grid-cols-1
           gap-3 sm:grid-cols-2
         "
       >
@@ -769,7 +769,7 @@ function HeatmapContent({
           className="
             rounded-lg border
             border-green-100
-            bg-green-50 p-3
+            bg-green-50 px-3 py-2
           "
         >
           <p className="text-xs text-slate-600">
@@ -778,7 +778,7 @@ function HeatmapContent({
 
           <p
             className="
-              mt-1 text-xl font-bold
+              mt-0.5 text-lg font-bold
               tabular-nums text-green-800
             "
           >
@@ -791,7 +791,7 @@ function HeatmapContent({
           className="
             rounded-lg border
             border-slate-200
-            bg-slate-50 p-3
+            bg-slate-50 px-3 py-2
           "
         >
           <p className="text-xs text-slate-600">
@@ -800,7 +800,7 @@ function HeatmapContent({
 
           <p
             className="
-              mt-1 text-xl font-bold
+              mt-0.5 text-lg font-bold
               tabular-nums text-slate-900
             "
           >
@@ -816,7 +816,7 @@ function HeatmapContent({
       <p
         id={instructionsId}
         className="
-          mb-3 text-xs leading-relaxed
+          mb-2 text-[10px] leading-relaxed
           text-slate-600
         "
       >
@@ -839,7 +839,7 @@ function HeatmapContent({
       >
         <div
           className="
-            grid grid-cols-1 gap-4
+            grid grid-cols-1 gap-3
             @min-[440px]:grid-cols-2
             @min-[880px]:grid-cols-4
           "
@@ -868,11 +868,11 @@ function HeatmapContent({
         <div
           id={detailsId}
           className="
-            mt-4 flex flex-wrap
+            mt-3 flex flex-wrap
             items-center justify-between
             gap-3 rounded-lg
             border border-slate-200
-            bg-slate-50 p-3
+            bg-slate-50 px-3 py-2
           "
         >
           <div>
@@ -935,7 +935,7 @@ function HeatmapContent({
 
       <div
         className="
-          my-5 flex flex-wrap
+          my-3 flex flex-wrap
           items-center justify-end
           gap-2 text-xs text-slate-600
         "
@@ -946,7 +946,7 @@ function HeatmapContent({
         {COLORS.map((color) => (
           <span
             key={color}
-            className="h-4 w-4 rounded"
+            className="h-3 w-3 rounded-sm"
             style={{
               backgroundColor: color,
             }}
@@ -958,7 +958,7 @@ function HeatmapContent({
 
         <span
           className="
-            ml-2 h-4 w-4 rounded
+            ml-2 h-3 w-3 rounded-sm
             border border-green-300
           "
           style={{
@@ -970,7 +970,7 @@ function HeatmapContent({
         <span>Zero</span>
 
         <span
-          className="ml-2 h-4 w-4 rounded"
+          className="ml-2 h-3 w-3 rounded-sm"
           style={{
             backgroundColor:
               UNAVAILABLE_COLOR,
@@ -987,7 +987,7 @@ function HeatmapContent({
         className="
           space-y-1 border-t
           border-slate-100 pt-3
-          text-[11px] leading-relaxed
+          text-[10px] leading-relaxed
           text-slate-600
         "
       >
@@ -1046,13 +1046,18 @@ export default function CopilotActivityHeatmap({
       aria-labelledby={headingId}
       aria-busy={isLoading}
       className="
-        flex w-full min-w-0 flex-col
+        relative flex w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
-        bg-white p-4 sm:p-5
+        bg-white p-4
         shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-green-200
+        hover:shadow-[0_4px_24px_rgba(22,163,74,0.10)]
+        motion-reduce:transition-none
       "
     >
-      <div className="mb-5">
+      <div className="mb-3">
         <h2
           id={headingId}
           className="
@@ -1068,7 +1073,7 @@ export default function CopilotActivityHeatmap({
         </p>
 
         {snapshot && (
-          <p className="mt-2 text-xs text-slate-600">
+          <p className="mt-1 text-[11px] text-slate-600">
             {formatDate(snapshot.periodStart)}
             {" — "}
             {formatDate(snapshot.periodEnd)}
@@ -1100,7 +1105,7 @@ export default function CopilotActivityHeatmap({
             No activity heatmap available
           </p>
 
-          <p className="mt-2 text-xs text-slate-600">
+          <p className="mt-1 text-[11px] text-slate-600">
             {data.unavailableReason ??
               "Verified historical prompt observations are unavailable or inconsistent."}
           </p>

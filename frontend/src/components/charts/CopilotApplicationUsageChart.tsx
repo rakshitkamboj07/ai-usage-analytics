@@ -109,6 +109,7 @@ export default function CopilotApplicationUsageChart({
   unavailableReason = null,
   isLoading = false,
 }: CopilotApplicationUsageChartProps) {
+
   const minimumGroupSize = 10;
 
   const seenApplications = new Set<string>();
@@ -167,9 +168,17 @@ export default function CopilotApplicationUsageChart({
     0,
   );
 
+  /* =========================================
+     Compact Dynamic Chart Height
+
+     Reduce unnecessary vertical spacing.
+     Allow additional applications to fit
+     without clipping or hiding records.
+     ========================================= */
+
   const chartHeight = Math.max(
-    250,
-    chartData.length * 39 + 45,
+    240,
+    chartData.length * 30 + 48,
   );
 
   const axisMaximum = Math.max(
@@ -192,7 +201,7 @@ export default function CopilotApplicationUsageChart({
           : "Application usage is unavailable or privacy-suppressed.";
 
   /* =========================================
-     SECTION 06 - Chart Layout
+     SECTION 06 - Compact Chart Layout
      ========================================= */
 
   return (
@@ -200,26 +209,41 @@ export default function CopilotApplicationUsageChart({
       aria-label="Copilot Usage by Application"
       aria-busy={isLoading}
       className="
-        flex h-full min-w-0 flex-col
+        relative flex min-h-[460px]
+        w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
         shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-blue-200
+        hover:shadow-[0_4px_24px_rgba(37,99,235,0.10)]
+        motion-reduce:transition-none
       "
     >
-      {/* Chart Heading */}
+
+      {/* =================================
+          Compact Chart Heading
+          ================================= */}
 
       <div
         className="
-          mb-4 flex flex-wrap
+          mb-2 flex shrink-0 flex-wrap
           items-start justify-between gap-2
         "
       >
-        <div>
-          <h2 className="text-[15px] font-bold text-slate-900">
+        <div className="min-w-0">
+
+          <h2 className="
+            text-base font-bold
+            text-[#0F172A]
+          ">
             Copilot Usage by Application
           </h2>
 
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="
+            mt-1 text-xs text-[#475569]
+          ">
             {isIllustrative
               ? "Active users across Microsoft 365 applications"
               : "Observed active users across Microsoft 365 applications"}
@@ -227,11 +251,15 @@ export default function CopilotApplicationUsageChart({
 
           {!isIllustrative &&
             formattedRefreshDate !== null && (
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="
+                mt-1 text-[10px]
+                text-slate-500
+              ">
                 90-day report · Refreshed{" "}
                 {formattedRefreshDate}
               </p>
             )}
+
         </div>
 
         {isIllustrative && (
@@ -246,185 +274,252 @@ export default function CopilotApplicationUsageChart({
             Illustrative
           </span>
         )}
+
       </div>
 
-      {/* Horizontal Application Usage Chart */}
+      {/* =================================
+          Loading and Unavailable States
+          ================================= */}
 
       {chartData.length === 0 ? (
+
         <div
           role="status"
           className="
-            flex min-h-[250px] flex-1
-            items-center justify-center
-            px-4 text-center text-sm
-            text-slate-500
+            flex min-h-[240px] flex-1
+            flex-col items-center
+            justify-center px-4 text-center
           "
         >
-          {emptyMessage}
+
+          <p className="
+            text-sm font-medium
+            text-slate-600
+          ">
+            {isLoading
+              ? "Loading application usage..."
+              : "No application usage available"}
+          </p>
+
+          {!isLoading && (
+            <p className="
+              mt-2 max-w-xs text-xs
+              leading-relaxed text-slate-500
+            ">
+              {emptyMessage}
+            </p>
+          )}
+
         </div>
+
       ) : (
-        <div className="w-full min-w-0 flex-1">
-          <div
-            className="w-full min-w-0"
-            style={{
-              height: chartHeight,
-            }}
+
+        /* =================================
+           Compact Horizontal Bar Chart
+           ================================= */
+
+        <div
+          className="
+            relative w-full min-w-0
+            shrink-0
+          "
+          style={{
+            height: chartHeight,
+          }}
+        >
+
+          <ResponsiveContainer
+            width="100%"
+            height={chartHeight}
+            minWidth={0}
           >
-            <ResponsiveContainer
-              width="100%"
-              height="100%"
+
+            <BarChart
+              data={chartData}
+              layout="vertical"
+              barCategoryGap="25%"
+              margin={{
+                top: 6,
+                right: 42,
+                left: 0,
+                bottom: 12,
+              }}
             >
-              <BarChart
-                data={chartData}
-                layout="vertical"
-                barCategoryGap="30%"
-                margin={{
-                  top: 8,
-                  right: 52,
-                  left: 0,
-                  bottom: 18,
+
+              {/* Vertical Gridlines */}
+
+              <CartesianGrid
+                horizontal={false}
+                vertical={true}
+                stroke="#E2E8F0"
+                strokeDasharray="4 4"
+              />
+
+              {/* Numerical Axis */}
+
+              <XAxis
+                type="number"
+                domain={[0, axisMaximum]}
+                allowDecimals={false}
+                tickCount={5}
+                tickLine={false}
+                axisLine={{
+                  stroke: "#CBD5E1",
                 }}
+                tickMargin={6}
+                height={38}
+                tick={{
+                  fontSize: 10,
+                  fill: "#64748B",
+                }}
+                tickFormatter={(value) =>
+                  formatNumber(Number(value))
+                }
+                label={{
+                  value: metricLabel,
+                  position: "insideBottom",
+                  offset: -3,
+                  fill: "#64748B",
+                  fontSize: 10,
+                }}
+              />
+
+              {/* Application Names */}
+
+              <YAxis
+                type="category"
+                dataKey="applicationName"
+                tickLine={false}
+                axisLine={false}
+                interval={0}
+                width={105}
+                tickMargin={8}
+                tick={{
+                  fontSize: 11,
+                  fontWeight: 500,
+                  fill: "#334155",
+                }}
+              />
+
+              {/* Interactive Tooltip */}
+
+              <Tooltip
+                cursor={{
+                  fill: "#F1F5F9",
+                  opacity: 0.7,
+                }}
+                formatter={(value) => [
+                  formatNumber(Number(value)),
+                  metricLabel,
+                ]}
+                contentStyle={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #D7E0ED",
+                  borderRadius: "8px",
+                  padding: "8px 12px",
+                  fontSize: "12px",
+                  boxShadow:
+                    "0 4px 15px rgba(15,23,42,0.08)",
+                }}
+              />
+
+              {/* Application-Specific Bars */}
+
+              <Bar
+                dataKey="activeUsers"
+                name={metricLabel}
+                radius={[0, 5, 5, 0]}
+                maxBarSize={18}
+                isAnimationActive={isIllustrative}
+                animationDuration={700}
+                animationEasing="ease-out"
               >
-                {/* Vertical Gridlines */}
 
-                <CartesianGrid
-                  horizontal={false}
-                  vertical={true}
-                  stroke="#E2E8F0"
-                  strokeDasharray="4 4"
-                />
+                {chartData.map((item) => (
+                  <Cell
+                    key={item.applicationId}
+                    fill={getApplicationColor(
+                      item.applicationId,
+                    )}
+                  />
+                ))}
 
-                {/* Numerical Axis */}
-
-                <XAxis
-                  type="number"
-                  domain={[0, axisMaximum]}
-                  allowDecimals={false}
-                  tickCount={5}
-                  tickLine={false}
-                  axisLine={{
-                    stroke: "#CBD5E1",
-                  }}
-                  tickMargin={8}
-                  height={40}
-                  tick={{
-                    fontSize: 11,
-                    fill: "#64748B",
-                  }}
-                  tickFormatter={(value) =>
+                <LabelList
+                  dataKey="activeUsers"
+                  position="right"
+                  offset={6}
+                  fill="#0F172A"
+                  fontSize={11}
+                  fontWeight={600}
+                  formatter={(value) =>
                     formatNumber(Number(value))
                   }
-                  label={{
-                    value: metricLabel,
-                    position: "insideBottom",
-                    offset: -5,
-                    fill: "#64748B",
-                    fontSize: 11,
-                  }}
                 />
 
-                {/* Application Names */}
+              </Bar>
 
-                <YAxis
-                  type="category"
-                  dataKey="applicationName"
-                  tickLine={false}
-                  axisLine={false}
-                  interval={0}
-                  width={105}
-                  tickMargin={10}
-                  tick={{
-                    fontSize: 11,
-                    fontWeight: 500,
-                    fill: "#334155",
-                  }}
-                />
+            </BarChart>
 
-                {/* Interactive Tooltip */}
+          </ResponsiveContainer>
 
-                <Tooltip
-                  cursor={{
-                    fill: "#F1F5F9",
-                    opacity: 0.7,
-                  }}
-                  formatter={(value) => [
-                    formatNumber(Number(value)),
-                    metricLabel,
-                  ]}
-                  contentStyle={{
-                    backgroundColor: "#FFFFFF",
-                    border: "1px solid #D7E0ED",
-                    borderRadius: "8px",
-                    padding: "8px 12px",
-                    fontSize: "12px",
-                    boxShadow:
-                      "0 4px 15px rgba(15,23,42,0.08)",
-                  }}
-                />
-
-                {/* Application-Specific Bars */}
-
-                <Bar
-                  dataKey="activeUsers"
-                  name={metricLabel}
-                  radius={[0, 5, 5, 0]}
-                  maxBarSize={24}
-                  isAnimationActive={isIllustrative}
-                  animationDuration={700}
-                  animationEasing="ease-out"
-                >
-                  {chartData.map((item) => (
-                    <Cell
-                      key={item.applicationId}
-                      fill={getApplicationColor(
-                        item.applicationId,
-                      )}
-                    />
-                  ))}
-
-                  <LabelList
-                    dataKey="activeUsers"
-                    position="right"
-                    offset={8}
-                    fill="#0F172A"
-                    fontSize={11}
-                    fontWeight={600}
-                    formatter={(value) =>
-                      formatNumber(Number(value))
-                    }
-                  />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
         </div>
+
       )}
 
       {/* =========================================
           SECTION 07 - Reporting Limitations
           ========================================= */}
 
-      <div
-        className="
-          mt-3 border-t border-slate-100
-          pt-3 text-[11px] text-slate-500
-        "
-      >
-        <p>
-          Users may appear in multiple applications.
-          Application-level counts are not additive
-          measures of unique users.
-        </p>
+      <div className="mt-auto pt-3">
 
-        {!isIllustrative && (
-          <p className="mt-1">
-            Counts represent observed activity and may
-            understate actual usage. Unavailable or
-            privacy-suppressed categories are omitted,
-            not treated as zero.
+        <div
+          className="
+            shrink-0 space-y-1
+            border-t border-slate-100
+            pt-3 text-[10px]
+            leading-relaxed text-slate-500
+          "
+        >
+
+          <p>
+            Users may appear in multiple applications.
+            Application-level counts are not additive
+            measures of unique users.
           </p>
-        )}
+
+          {!isIllustrative && (
+            <p>
+              Counts represent observed activity and may
+              understate actual usage. Unavailable or
+              privacy-suppressed categories are omitted,
+              not treated as zero.
+            </p>
+          )}
+
+        </div>
+
       </div>
+
     </section>
   );
 }
+
+/* =========================================
+   Design and Data Integrity Notes
+
+   - Minimum card height: 460px.
+   - Compact dynamic plotting height.
+   - Application row spacing: 30px.
+   - Maximum bar thickness: 18px.
+   - Reduced internal margins.
+   - Bottom-aligned reporting notes.
+   - Subtle blue hover glow.
+   - Smooth 300ms hover transitions.
+   - All eligible applications retained.
+   - Original application colors preserved.
+   - Original data validation preserved.
+   - Minimum group size remains unchanged.
+   - No additional API requests.
+   - No changes to backend calculations.
+
+   ========================================= */

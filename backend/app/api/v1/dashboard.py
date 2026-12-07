@@ -22,6 +22,10 @@ from app.schemas.dashboard import (
     DashboardTopUsers,
 )
 
+from app.schemas.license_history import (
+    LicenseHistoryReport,
+)
+
 from app.services.dashboard import (
     get_dashboard_overview,
     get_dashboard_trends,
@@ -32,11 +36,20 @@ from app.services.dashboard import (
     get_dashboard_top_users,
 )
 
+from app.services.license_history import (
+    get_license_history,
+)
+
 
 router = APIRouter(
     prefix="/dashboard",
     tags=["dashboard"],
 )
+
+
+# =========================================
+# SECTION 01 - Privacy Release Controls
+# =========================================
 
 
 def require_department_license_release() -> None:
@@ -88,6 +101,11 @@ def require_department_adoption_release() -> None:
         )
 
 
+# =========================================
+# SECTION 02 - Dashboard Overview
+# =========================================
+
+
 @router.get(
     "/overview",
     response_model=DashboardOverview,
@@ -97,6 +115,11 @@ def dashboard_overview(
 ) -> DashboardOverview:
 
     return get_dashboard_overview(db)
+
+
+# =========================================
+# SECTION 03 - Dashboard Trends
+# =========================================
 
 
 @router.get(
@@ -110,6 +133,38 @@ def dashboard_trends(
     return get_dashboard_trends(db)
 
 
+# =========================================
+# SECTION 04 - Historical License Inventory
+# =========================================
+
+
+@router.get(
+    "/license-history",
+    response_model=LicenseHistoryReport,
+)
+def dashboard_license_history(
+    response: Response,
+    days: int = Query(
+        default=90,
+        ge=1,
+        le=90,
+    ),
+    db: Session = Depends(get_db),
+) -> LicenseHistoryReport:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_license_history(
+        db,
+        days=days,
+    )
+
+
+# =========================================
+# SECTION 05 - Department Usage
+# =========================================
+
+
 @router.get(
     "/departments",
     response_model=DepartmentBreakdown,
@@ -119,6 +174,11 @@ def dashboard_departments(
 ) -> DepartmentBreakdown:
 
     return get_department_breakdown(db)
+
+
+# =========================================
+# SECTION 06 - Restricted Department Adoption
+# =========================================
 
 
 @router.get(
@@ -139,6 +199,11 @@ def dashboard_department_adoption_detail(
     return get_department_adoption_detail(db)
 
 
+# =========================================
+# SECTION 07 - Department License Inventory
+# =========================================
+
+
 @router.get(
     "/department-licenses",
     response_model=DepartmentLicenseBreakdown,
@@ -148,6 +213,11 @@ def dashboard_department_licenses(
 ) -> DepartmentLicenseBreakdown:
 
     return get_department_license_breakdown(db)
+
+
+# =========================================
+# SECTION 08 - Restricted License Inventory
+# =========================================
 
 
 @router.get(
@@ -166,6 +236,11 @@ def dashboard_department_license_detail(
     response.headers["Cache-Control"] = "no-store"
 
     return get_department_license_detail(db)
+
+
+# =========================================
+# SECTION 09 - Top Users
+# =========================================
 
 
 @router.get(

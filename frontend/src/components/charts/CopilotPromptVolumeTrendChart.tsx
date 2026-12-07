@@ -1,3 +1,4 @@
+
 import {
   LineChart,
   Line,
@@ -14,15 +15,10 @@ import type {
 
 /* =========================================
    AI Usage Pulse - Copilot Prompt Volume Trend
-
-   Organization-level historical prompt counts.
-   No mock data.
-   No employee-level information.
    ========================================= */
 
 interface CopilotPromptVolumeTrendChartProps {
   readonly data: PromptVolumeChartData;
-
   readonly isLoading?: boolean;
 }
 
@@ -99,11 +95,6 @@ export default function CopilotPromptVolumeTrendChart({
   isLoading = false,
 }: CopilotPromptVolumeTrendChartProps) {
 
-  /*
-   * Preserve unavailable observations as null.
-   * Never replace suppressed values with zero.
-   */
-
   const chartData = data.items.map(
     (item) => ({
       date: item.date,
@@ -143,34 +134,34 @@ export default function CopilotPromptVolumeTrendChart({
       aria-label="Copilot Prompt Volume Trend"
       aria-busy={isLoading}
       className="
-        flex min-h-[400px]
+        relative flex min-h-[460px]
         w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
         shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-violet-200
+        hover:shadow-[0_4px_24px_rgba(124,58,237,0.10)]
+        motion-reduce:transition-none
       "
     >
       {/* =================================
-          Chart Heading
+          Standardized Chart Heading
           ================================= */}
 
-      <div className="mb-3 shrink-0">
+      <div className="mb-3 min-h-[64px] shrink-0">
 
         <h2
           className="
-            text-[15px] font-bold
-            text-slate-900
+            text-base font-bold
+            text-[#0F172A]
           "
         >
           Copilot Prompt Volume Trend
         </h2>
 
-        <p
-          className="
-            mt-1 text-xs
-            text-slate-500
-          "
-        >
+        <p className="mt-1 text-xs text-[#475569]">
           Daily reported Copilot prompts submitted
         </p>
 
@@ -192,13 +183,12 @@ export default function CopilotPromptVolumeTrendChart({
       </div>
 
       {/* =================================
-          Historical Prompt Volume Chart
+          Standardized Plotting Area
           ================================= */}
 
       <div
         className="
-          relative h-[240px]
-          min-h-[240px]
+          relative h-[240px] min-h-[240px]
           w-full min-w-0 shrink-0
         "
       >
@@ -221,14 +211,25 @@ export default function CopilotPromptVolumeTrendChart({
           <div
             role="status"
             className="
-              flex h-full items-center
-              justify-center px-4
-              text-center text-sm
-              text-slate-500
+              flex h-full flex-col
+              items-center justify-center
+              px-4 text-center
             "
           >
-            {data.unavailableReason ??
-              "Historical prompt volume is unavailable."}
+            <p className="
+              text-sm font-medium
+              text-slate-600
+            ">
+              No prompt volume trend available
+            </p>
+
+            <p className="
+              mt-2 max-w-xs text-xs
+              leading-relaxed text-slate-500
+            ">
+              {data.unavailableReason ??
+                "Historical prompt volume is unavailable."}
+            </p>
           </div>
 
         ) : (
@@ -247,11 +248,15 @@ export default function CopilotPromptVolumeTrendChart({
                 bottom: 10,
               }}
             >
+              {/* Standardized Grid */}
+
               <CartesianGrid
                 vertical={false}
                 stroke="#E2E8F0"
-                strokeDasharray="3 3"
+                strokeDasharray="4 4"
               />
+
+              {/* Reporting Date Labels */}
 
               <XAxis
                 dataKey="date"
@@ -260,7 +265,7 @@ export default function CopilotPromptVolumeTrendChart({
                 }
                 tick={{
                   fontSize: 11,
-                  fill: "#64748B",
+                  fill: "#475569",
                 }}
                 axisLine={{
                   stroke: "#CBD5E1",
@@ -270,6 +275,8 @@ export default function CopilotPromptVolumeTrendChart({
                 minTickGap={20}
                 height={30}
               />
+
+              {/* Dynamic Prompt Count Axis */}
 
               <YAxis
                 allowDecimals={false}
@@ -286,12 +293,15 @@ export default function CopilotPromptVolumeTrendChart({
                 }
                 tick={{
                   fontSize: 11,
-                  fill: "#64748B",
+                  fill: "#475569",
                 }}
                 axisLine={false}
                 tickLine={false}
+                tickMargin={8}
                 width={60}
               />
+
+              {/* Interactive Tooltip */}
 
               <Tooltip
                 filterNull={false}
@@ -301,24 +311,28 @@ export default function CopilotPromptVolumeTrendChart({
                     true,
                   )
                 }
-                formatter={(value) =>
+                formatter={(value) => [
                   isValidPromptCount(value)
                     ? numberFormatter.format(value)
-                    : "Unavailable"
-                }
+                    : "Unavailable",
+                  "Prompts submitted",
+                ]}
                 contentStyle={{
                   backgroundColor: "#FFFFFF",
                   border: "1px solid #D7E0ED",
                   borderRadius: "8px",
+                  padding: "8px 12px",
                   fontSize: "12px",
                   boxShadow:
-                    "0 4px 12px rgba(15,23,42,0.08)",
+                    "0 4px 15px rgba(15,23,42,0.08)",
                 }}
                 cursor={{
                   stroke: "#CBD5E1",
                   strokeDasharray: "4 4",
                 }}
               />
+
+              {/* Historical Prompt Volume */}
 
               <Line
                 type="linear"
@@ -331,7 +345,8 @@ export default function CopilotPromptVolumeTrendChart({
                 dot={{
                   r: 2,
                   fill: "#7C3AED",
-                  strokeWidth: 0,
+                  stroke: "#6D28D9",
+                  strokeWidth: 1,
                 }}
                 activeDot={{
                   r: 5,
@@ -348,60 +363,65 @@ export default function CopilotPromptVolumeTrendChart({
       </div>
 
       {/* =================================
-          Reporting Coverage and Limitations
+          Bottom-Aligned Reporting Metadata
           ================================= */}
 
       {canDisplayChart && (
-        <div
-          className="
-            mt-auto shrink-0
-            space-y-1 border-t
-            border-slate-100 pt-3
-            text-[11px] leading-relaxed
-            text-slate-500
-          "
-        >
-          {data.reportRefreshDate && (
+        <div className="mt-auto pt-4">
+
+          <div
+            className="
+              min-h-[80px] shrink-0
+              space-y-1
+              border-t border-slate-100
+              pt-3 text-[10px]
+              leading-relaxed
+              text-slate-500
+            "
+          >
+            {data.reportRefreshDate && (
+              <p>
+                Report refreshed:{" "}
+                {formatDate(
+                  data.reportRefreshDate,
+                  true,
+                )}
+              </p>
+            )}
+
             <p>
-              Report refreshed:{" "}
-              {formatDate(
-                data.reportRefreshDate,
-                true,
-              )}
+              Data coverage:{" "}
+              {availableObservations} of{" "}
+              {chartData.length} days
+              {" "}
+              ({coveragePercent.toFixed(1)}%).
             </p>
-          )}
 
-          <p>
-            Data coverage:{" "}
-            {availableObservations} of{" "}
-            {chartData.length} days
-            {" "}
-            ({coveragePercent.toFixed(1)}%).
-          </p>
-
-          {unavailableObservations > 0 && (
             <p>
-              {unavailableObservations} unavailable
-              or privacy-suppressed observations.
-              Gaps do not represent zero prompts.
+              Organization-level Microsoft Graph
+              historical prompt counts.
             </p>
-          )}
 
-          <p>
-            Organization-level Microsoft Graph
-            historical prompt counts.
-          </p>
+            <p>
+              Individual contributor dominance
+              cannot be independently verified
+              from this report.
+            </p>
 
-          <p>
-            Individual contributor dominance
-            cannot be independently verified
-            from this report.
-          </p>
+            <p>
+              Prompt volume is not an individual
+              employee productivity measure.
+            </p>
 
-          <p>
-            Prompt volume is not an individual
-            employee productivity measure.
-          </p>
+            {unavailableObservations > 0 && (
+              <p>
+                {unavailableObservations} unavailable
+                or privacy-suppressed observations.
+                Gaps do not represent zero prompts.
+              </p>
+            )}
+
+          </div>
 
         </div>
       )}
@@ -411,8 +431,16 @@ export default function CopilotPromptVolumeTrendChart({
 }
 
 /* =========================================
-   Data Integrity and Security Notes
+   Data Integrity and Design Notes
 
+   - Minimum card height: 460px.
+   - Fixed plotting height: 240px.
+   - Minimum header height: 64px.
+   - Standardized Y-axis width: 60px.
+   - Bottom-aligned reporting metadata.
+   - Subtle purple hover glow.
+   - Smooth 300ms hover transitions.
+   - Reduced-motion transition support.
    - Uses validated backend observations.
    - Preserves original reporting dates.
    - Preserves genuine zero prompt counts.
@@ -421,7 +449,6 @@ export default function CopilotPromptVolumeTrendChart({
    - No mock or fabricated observations.
    - No employee-level information.
    - No additional API requests.
-   - No independent prompt reconstruction.
-   - Backend privacy controls remain authoritative.
+   - Backend privacy controls unchanged.
 
    ========================================= */

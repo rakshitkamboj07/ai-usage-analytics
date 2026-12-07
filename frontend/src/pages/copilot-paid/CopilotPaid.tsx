@@ -1602,11 +1602,11 @@ export default function CopilotPaid({
               {/* Chart 1 - Active Users Trend */}
 
               {trendsStatus === "loading" ? (
-                <div className="w-full min-w-0">
+                <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                   <CopilotTrendLoading />
                 </div>
               ) : canDisplayHistoricalTrend ? (
-                <div className="w-full min-w-0">
+                <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                   <UsageTrendChart
                     mode="historical"
                     data={historicalTrend.items}
@@ -1638,7 +1638,7 @@ export default function CopilotPaid({
 
               {trendsStatus === "loading" ||
               canDisplayAdoptionTrend ? (
-                <div className="w-full min-w-0">
+                <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                   <CopilotAdoptionTrendChart
                     data={adoptionTrend}
                     isLoading={
@@ -1660,7 +1660,7 @@ export default function CopilotPaid({
 
               {trendsStatus === "loading" ||
               canDisplayPromptVolumeTrend ? (
-                <div className="w-full min-w-0">
+                <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                   <CopilotPromptVolumeTrendChart
                     data={promptVolumeTrend}
                     isLoading={
@@ -1680,7 +1680,7 @@ export default function CopilotPaid({
 
               {/* Chart 7 - Engagement Intensity */}
 
-              <div className="w-full min-w-0">
+              <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                 <CopilotEngagementIntensityTrendChart
                   data={engagementIntensityTrend}
                   isLoading={
@@ -1691,7 +1691,7 @@ export default function CopilotPaid({
 
               {/* Chart 4 - User Engagement */}
 
-              <div className="w-full min-w-0">
+              <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                 <CopilotUserEngagementChart
                   report={engagementReport.report}
                   unavailableReason={
@@ -1703,7 +1703,7 @@ export default function CopilotPaid({
 
               {/* Chart 5 - Application Usage */}
 
-              <div className="w-full min-w-0">
+              <div className="flex w-full min-w-0 flex-col [&>section]:flex-1">
                 <CopilotApplicationUsageChart
                   data={[...applicationUsage.items]}
                   reportRefreshDate={
@@ -1766,42 +1766,384 @@ export default function CopilotPaid({
               Source Limitations
               ================================= */}
 
-          {data.reporting.sourceLimitations
-            .length > 0 && (
+          <details
+            className="
+              group rounded-xl
+              border border-[#D7E0ED]
+              bg-white
+              shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+              transition-[border-color,box-shadow]
+              duration-300 ease-out
+              hover:border-blue-200
+              hover:shadow-[0_4px_20px_rgba(37,99,235,0.08)]
+              motion-reduce:transition-none
+            "
+          >
 
-            <details className="
-              rounded-xl border
-              border-slate-200
-              bg-white p-4 shadow-sm
+            {/* Collapsible Information Header */}
+
+            <summary
+              className="
+                flex min-h-[68px] w-full
+                cursor-pointer list-none
+                items-center gap-3
+                rounded-xl px-4 py-3
+                outline-none
+                [&::-webkit-details-marker]:hidden
+                focus-visible:ring-2
+                focus-visible:ring-blue-500
+                focus-visible:ring-offset-2
+              "
+            >
+
+              <span className="
+                flex h-10 w-10 shrink-0
+                items-center justify-center
+                rounded-lg bg-blue-50
+                text-blue-600
+              ">
+                <AlertCircle
+                  size={20}
+                  aria-hidden="true"
+                />
+              </span>
+
+              <span className="
+                min-w-0 flex-1
+              ">
+
+                <span className="
+                  block text-sm font-semibold
+                  text-slate-900
+                ">
+                  Data Sources and Limitations
+                </span>
+
+                <span className="
+                  mt-1 block text-[11px]
+                  leading-relaxed text-slate-500
+                ">
+                  Reporting methodology, data
+                  availability and privacy controls
+                </span>
+
+              </span>
+
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="
+                  shrink-0 text-slate-500
+                  transition-transform
+                  duration-300
+                  group-open:rotate-180
+                  motion-reduce:transition-none
+                "
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+
+            </summary>
+
+            {/* Expanded Information Content */}
+
+            <div className="
+              border-t border-slate-100
+              px-4 pb-4 pt-4
             ">
 
-              <summary className="
-                cursor-pointer text-xs
-                font-semibold text-slate-700
-              ">
-                Data sources and limitations
-              </summary>
-
-              <ul className="
-                mt-3 list-disc space-y-2
-                pl-5 text-xs leading-relaxed
-                text-slate-500
+              <div className="
+                grid grid-cols-1 gap-3
+                @min-[650px]:grid-cols-2
               ">
 
-                {data.reporting.sourceLimitations
-                  .map((limitation) => (
+                {/* Data Sources */}
 
-                    <li key={limitation}>
-                      {limitation}
+                <section className="
+                  rounded-lg border
+                  border-blue-100
+                  bg-blue-50/40 p-3
+                ">
+
+                  <div className="
+                    mb-2 flex items-center gap-2
+                  ">
+
+                    <ChartColumn
+                      size={16}
+                      className="shrink-0 text-blue-600"
+                      aria-hidden="true"
+                    />
+
+                    <h3 className="
+                      text-xs font-semibold
+                      text-slate-800
+                    ">
+                      Data Sources
+                    </h3>
+
+                  </div>
+
+                  <ul className="
+                    list-disc space-y-1.5 pl-4
+                    text-[11px] leading-relaxed
+                    text-slate-600
+                  ">
+
+                    <li>
+                      Microsoft Graph D90 Copilot
+                      usage reports.
                     </li>
 
-                  ))}
+                    <li>
+                      Microsoft Graph historical
+                      Copilot trend observations.
+                    </li>
 
-              </ul>
+                    <li>
+                      Microsoft Graph license
+                      inventory and directory
+                      assignments.
+                    </li>
 
-            </details>
+                  </ul>
 
-          )}
+                </section>
+
+                {/* Reporting Methodology */}
+
+                <section className="
+                  rounded-lg border
+                  border-teal-100
+                  bg-teal-50/40 p-3
+                ">
+
+                  <div className="
+                    mb-2 flex items-center gap-2
+                  ">
+
+                    <BarChart3
+                      size={16}
+                      className="shrink-0 text-teal-600"
+                      aria-hidden="true"
+                    />
+
+                    <h3 className="
+                      text-xs font-semibold
+                      text-slate-800
+                    ">
+                      Reporting Methodology
+                    </h3>
+
+                  </div>
+
+                  <ul className="
+                    list-disc space-y-1.5 pl-4
+                    text-[11px] leading-relaxed
+                    text-slate-600
+                  ">
+
+                    <li>
+                      D90 usage summaries represent
+                      period-level aggregates.
+                    </li>
+
+                    <li>
+                      Historical trend charts use
+                      separately reported
+                      date-level observations.
+                    </li>
+
+                    <li>
+                      License inventory represents
+                      a point-in-time snapshot.
+                    </li>
+
+                    <li>
+                      Copilot adoption is calculated
+                      using the reported user
+                      population, not current
+                      assigned licenses.
+                    </li>
+
+                  </ul>
+
+                </section>
+
+                {/* Data Limitations */}
+
+                <section className="
+                  rounded-lg border
+                  border-amber-100
+                  bg-amber-50/40 p-3
+                ">
+
+                  <div className="
+                    mb-2 flex items-center gap-2
+                  ">
+
+                    <AlertCircle
+                      size={16}
+                      className="shrink-0 text-amber-600"
+                      aria-hidden="true"
+                    />
+
+                    <h3 className="
+                      text-xs font-semibold
+                      text-slate-800
+                    ">
+                      Data Limitations
+                    </h3>
+
+                  </div>
+
+                  <ul className="
+                    list-disc space-y-1.5 pl-4
+                    text-[11px] leading-relaxed
+                    text-slate-600
+                  ">
+
+                    <li>
+                      Unavailable or privacy-suppressed
+                      metrics are not treated as zero.
+                    </li>
+
+                    <li>
+                      Application-level user counts
+                      may overlap and should not
+                      be added together to calculate
+                      unique users.
+                    </li>
+
+                    <li>
+                      Assigned license seats do not
+                      represent active employee usage.
+                    </li>
+
+                    <li>
+                      Aggregate prompt metrics are
+                      not individual productivity
+                      measures.
+                    </li>
+
+                  </ul>
+
+                </section>
+
+                {/* Privacy and Security */}
+
+                <section className="
+                  rounded-lg border
+                  border-violet-100
+                  bg-violet-50/40 p-3
+                ">
+
+                  <div className="
+                    mb-2 flex items-center gap-2
+                  ">
+
+                    <ShieldCheck
+                      size={16}
+                      className="shrink-0 text-violet-600"
+                      aria-hidden="true"
+                    />
+
+                    <h3 className="
+                      text-xs font-semibold
+                      text-slate-800
+                    ">
+                      Privacy and Security
+                    </h3>
+
+                  </div>
+
+                  <ul className="
+                    list-disc space-y-1.5 pl-4
+                    text-[11px] leading-relaxed
+                    text-slate-600
+                  ">
+
+                    <li>
+                      Analytics are presented using
+                      aggregate reporting data.
+                    </li>
+
+                    <li>
+                      Detailed inventory is restricted
+                      to authorized analytics
+                      administrators in production.
+                    </li>
+
+                    <li>
+                      Small department counts may
+                      carry indirect identification
+                      risks.
+                    </li>
+
+                    <li>
+                      Backend authorization and
+                      privacy release controls
+                      remain authoritative.
+                    </li>
+
+                  </ul>
+
+                </section>
+
+              </div>
+
+              {/* Preserve Backend Reporting Notes */}
+
+              {data.reporting.sourceLimitations.length > 0 && (
+
+                <div className="
+                  mt-4 rounded-lg
+                  border border-slate-200
+                  bg-slate-50 p-3
+                ">
+
+                  <h3 className="
+                    mb-2 text-xs font-semibold
+                    text-slate-700
+                  ">
+                    Additional Source Notes
+                  </h3>
+
+                  <ul className="
+                    list-disc space-y-1.5 pl-4
+                    text-[11px] leading-relaxed
+                    text-slate-600
+                  ">
+
+                    {[...new Set(
+                      data.reporting.sourceLimitations,
+                    )].map((limitation) => (
+
+                      <li key={limitation}>
+                        {limitation.trim() ===
+                        "D90 reports represent period aggregates, not daily history."
+                          ? "D90 usage summary reports represent period aggregates. Historical trend observations are provided separately."
+                          : limitation}
+                      </li>
+
+                    ))}
+
+                  </ul>
+
+                </div>
+
+              )}
+
+            </div>
+
+          </details>
 
         </>
 

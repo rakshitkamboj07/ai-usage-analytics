@@ -455,13 +455,30 @@ function ApplicationRoutes({
           <Route
             path={APP_ROUTES.TEAMS_PREMIUM}
             element={
-              previewMode ? (
-                <PreviewUnavailable />
-              ) : (
-                <LazyPage>
-                  <TeamsPremium />
-                </LazyPage>
-              )
+              <LazyPage>
+                <TeamsPremium
+                  access={{
+                    enabled:
+                      previewAccessEnabled,
+
+                    cacheScope:
+                      cacheScope ?? "disabled",
+
+                    canViewCosts: false,
+
+                    isAdmin: false,
+
+                    canViewDepartmentLicenseDetail:
+                      false,
+
+                    canViewDepartmentAdoptionDetail:
+                      false,
+
+                    allowDepartmentAdoptionPreview:
+                      false,
+                  }}
+                />
+              </LazyPage>
             }
           />
 

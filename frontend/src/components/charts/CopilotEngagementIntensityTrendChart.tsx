@@ -1,3 +1,4 @@
+
 import {
   LineChart,
   Line,
@@ -44,7 +45,7 @@ const intensityFormatter =
   });
 
 /* =========================================
-   Formatting Helpers
+   Formatting and Validation
    ========================================= */
 
 function formatDate(
@@ -75,13 +76,14 @@ function isValidIntensity(
 }
 
 /* =========================================
-   Chart Component
+   Main Chart Component
    ========================================= */
 
 export default function CopilotEngagementIntensityTrendChart({
   data,
   isLoading = false,
 }: CopilotEngagementIntensityTrendChartProps) {
+
   const chartData = data.items.map((item) => ({
     date: item.date,
 
@@ -92,9 +94,21 @@ export default function CopilotEngagementIntensityTrendChart({
       : null,
   }));
 
-  const hasAvailableData = chartData.some(
-    (item) => item.intensity !== null,
-  );
+  const availableObservations =
+    chartData.filter(
+      (item) => item.intensity !== null,
+    ).length;
+
+  const unavailableObservations =
+    chartData.length - availableObservations;
+
+  const coveragePercent =
+    chartData.length > 0
+      ? (
+          availableObservations /
+          chartData.length
+        ) * 100
+      : 0;
 
   const canDisplayChart =
     !isLoading &&
@@ -102,27 +116,37 @@ export default function CopilotEngagementIntensityTrendChart({
     data.periodStart !== null &&
     data.periodEnd !== null &&
     data.reportRefreshDate !== null &&
-    hasAvailableData;
-
-  const unavailableObservations =
-    chartData.filter(
-      (item) => item.intensity === null,
-    ).length;
+    availableObservations > 0;
 
   return (
     <section
+      aria-label="Copilot Engagement Intensity Trend"
+      aria-busy={isLoading}
       className="
-        flex min-h-[400px] w-full min-w-0
-        flex-col
+        relative flex min-h-[460px]
+        w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
         shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-blue-200
+        hover:shadow-[0_4px_24px_rgba(37,99,235,0.10)]
+        motion-reduce:transition-none
       "
     >
-      {/* Chart heading */}
+      {/* =================================
+          Standardized Chart Heading
+          ================================= */}
 
-      <div className="mb-3 shrink-0">
-        <h2 className="text-base font-bold text-[#0F172A]">
+      <div className="mb-3 min-h-[64px] shrink-0">
+
+        <h2
+          className="
+            text-base font-bold
+            text-[#0F172A]
+          "
+        >
           Copilot Engagement Intensity Trend
         </h2>
 
@@ -134,15 +158,23 @@ export default function CopilotEngagementIntensityTrendChart({
         {canDisplayChart &&
           data.periodStart !== null &&
           data.periodEnd !== null && (
-            <p className="mt-1 text-[10px] text-slate-500">
+            <p
+              className="
+                mt-1 text-[10px]
+                text-slate-500
+              "
+            >
               {formatDate(data.periodStart, true)}
-              {" \u2013 "}
+              {" – "}
               {formatDate(data.periodEnd, true)}
             </p>
           )}
+
       </div>
 
-      {/* Fixed-height engagement intensity chart */}
+      {/* =================================
+          Standardized Plotting Area
+          ================================= */}
 
       <div
         className="
@@ -151,16 +183,21 @@ export default function CopilotEngagementIntensityTrendChart({
         "
       >
         {isLoading ? (
+
           <div
             role="status"
             className="
               flex h-full items-center
-              justify-center text-sm text-slate-500
+              justify-center px-4
+              text-center text-sm
+              text-slate-500
             "
           >
             Loading engagement intensity trend...
           </div>
+
         ) : !canDisplayChart ? (
+
           <div
             role="status"
             className="
@@ -168,16 +205,28 @@ export default function CopilotEngagementIntensityTrendChart({
               justify-center px-4 text-center
             "
           >
-            <p className="text-sm font-medium text-slate-600">
+            <p
+              className="
+                text-sm font-medium
+                text-slate-600
+              "
+            >
               No engagement intensity trend available
             </p>
 
-            <p className="mt-2 max-w-xs text-xs text-slate-500">
+            <p
+              className="
+                mt-2 max-w-xs text-xs
+                leading-relaxed text-slate-500
+              "
+            >
               {data.unavailableReason ??
                 "Historical engagement intensity is unavailable or privacy-suppressed."}
             </p>
           </div>
+
         ) : (
+
           <ResponsiveContainer
             width="100%"
             height={240}
@@ -192,11 +241,15 @@ export default function CopilotEngagementIntensityTrendChart({
                 bottom: 10,
               }}
             >
+              {/* Standardized Grid */}
+
               <CartesianGrid
                 stroke="#E2E8F0"
                 strokeDasharray="4 4"
                 vertical={false}
               />
+
+              {/* Reporting Date Labels */}
 
               <XAxis
                 dataKey="date"
@@ -215,6 +268,8 @@ export default function CopilotEngagementIntensityTrendChart({
                   formatDate(String(value))
                 }
               />
+
+              {/* Dynamic Engagement Intensity Axis */}
 
               <YAxis
                 domain={[
@@ -241,6 +296,8 @@ export default function CopilotEngagementIntensityTrendChart({
                 }
               />
 
+              {/* Interactive Tooltip */}
+
               <Tooltip
                 filterNull={false}
                 contentStyle={{
@@ -261,7 +318,13 @@ export default function CopilotEngagementIntensityTrendChart({
                     : "Unavailable",
                   "Prompts per active user",
                 ]}
+                cursor={{
+                  stroke: "#CBD5E1",
+                  strokeDasharray: "4 4",
+                }}
               />
+
+              {/* Historical Engagement Intensity */}
 
               <Line
                 type="linear"
@@ -284,67 +347,95 @@ export default function CopilotEngagementIntensityTrendChart({
                   strokeWidth: 2,
                 }}
               />
+
             </LineChart>
           </ResponsiveContainer>
+
         )}
       </div>
 
-      {/* Reporting metadata */}
+      {/* =================================
+          Bottom-Aligned Reporting Metadata
+          ================================= */}
 
       {canDisplayChart && (
-        <div
-          className="
-            mt-auto shrink-0
-            border-t border-slate-100
-            pt-3 text-[10px] leading-relaxed
-            text-slate-500
-          "
-        >
-          {data.reportRefreshDate !== null && (
+        <div className="mt-auto pt-4">
+
+          <div
+            className="
+              min-h-[80px] shrink-0
+              space-y-1
+              border-t border-slate-100
+              pt-3 text-[10px]
+              leading-relaxed
+              text-slate-500
+            "
+          >
+            {data.reportRefreshDate !== null && (
+              <p>
+                Report refreshed:{" "}
+                {formatDate(
+                  data.reportRefreshDate,
+                  true,
+                )}
+              </p>
+            )}
+
             <p>
-              Report refreshed:{" "}
-              {formatDate(
-                data.reportRefreshDate,
-                true,
-              )}
+              Data coverage:{" "}
+              {availableObservations} of{" "}
+              {chartData.length} days
+              {" "}
+              ({coveragePercent.toFixed(1)}%).
             </p>
-          )}
 
-          <p>
-            Organization-level aggregate.
-            Not an individual productivity measure.
-          </p>
-
-          <p>
-            Individual contributor dominance cannot
-            be independently verified from this report.
-          </p>
-
-          {unavailableObservations > 0 && (
             <p>
-              {unavailableObservations} unavailable
-              observations. Gaps indicate missing
-              or privacy-suppressed data.
+              Organization-level aggregate.
+              Not an individual productivity measure.
             </p>
-          )}
+
+            <p>
+              Individual contributor dominance cannot
+              be independently verified from this report.
+            </p>
+
+            {unavailableObservations > 0 && (
+              <p>
+                {unavailableObservations} unavailable
+                observations. Gaps indicate missing
+                or privacy-suppressed data.
+              </p>
+            )}
+
+          </div>
+
         </div>
       )}
+
     </section>
   );
 }
 
 /* =========================================
-   Data Integrity Notes
+   Data Integrity and Design Notes
 
+   - Minimum card height: 460px.
+   - Fixed plotting height: 240px.
+   - Minimum header height: 64px.
+   - Standardized Y-axis width: 60px.
+   - Bottom-aligned reporting metadata.
+   - Subtle blue hover glow.
+   - Smooth 300ms hover transitions.
+   - Reduced-motion transition support.
+   - Dynamic observation coverage.
    - Uses backend-calculated intensity.
-   - No frontend metric calculation.
+   - No frontend intensity calculation.
    - No mock or fabricated data.
    - Missing observations remain null.
    - Suppressed observations are not connected.
    - Confirmed zero values remain zero.
    - No employee-level analytics.
-   - Backend privacy controls remain
-     authoritative.
-   - Fixed plotting height prevents shrinking.
+   - Backend privacy controls unchanged.
    - Card expands to accommodate metadata.
+
    ========================================= */

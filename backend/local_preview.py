@@ -39,6 +39,10 @@ from app.services.dashboard import (
     get_department_license_detail,
 )
 
+from fastapi import Query, Response
+from app.schemas.license_history import LicenseHistoryReport
+from app.services.license_history import get_license_history
+
 
 # ==========================================
 # Local preview configuration
@@ -337,6 +341,21 @@ def dashboard_trends(
 ) -> DashboardTrends:
 
     return get_dashboard_trends(db)
+
+
+@app.get(
+    "/api/v1/dashboard/license-history",
+    response_model=LicenseHistoryReport,
+    dependencies=[Depends(require_preview_access)],
+)
+def dashboard_license_history(
+    response: Response,
+    days: int = Query(default=90, ge=1, le=90),
+    db: Session = Depends(get_db),
+) -> LicenseHistoryReport:
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_license_history(db, days=days)
 
 
 # ==========================================

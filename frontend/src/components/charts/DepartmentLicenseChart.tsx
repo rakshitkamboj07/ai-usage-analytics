@@ -97,11 +97,11 @@ interface DepartmentLicenseChartRow {
    SECTION 02 - Chart Configuration
    ========================================= */
 
-const CHART_ROW_HEIGHT = 64;
+const CHART_ROW_HEIGHT = 48;
 
-const MINIMUM_CHART_HEIGHT = 220;
+const MINIMUM_CHART_HEIGHT = 200;
 
-const MAXIMUM_VIEWPORT_HEIGHT = 380;
+const MAXIMUM_VIEWPORT_HEIGHT = 320;
 
 const PAID_COPILOT_COLOR = "#2563EB";
 
@@ -266,10 +266,10 @@ function DepartmentLabel({
 
   return (
     <foreignObject
-      x={x - 172}
-      y={y - 30}
-      width={168}
-      height={60}
+      x={x - 212}
+      y={y - 22}
+      width={208}
+      height={44}
     >
       <div
         title={label}
@@ -288,12 +288,12 @@ function DepartmentLabel({
           style={{
             fontSize: "12px",
             fontWeight: 500,
-            lineHeight: "15px",
+            lineHeight: "14px",
             color: "#1E293B",
             textAlign: "right",
             overflowWrap: "anywhere",
             display: "-webkit-box",
-            WebkitLineClamp: 4,
+            WebkitLineClamp: 3,
             WebkitBoxOrient: "vertical",
             overflow: "hidden",
           }}
@@ -525,10 +525,16 @@ export default function DepartmentLicenseChart(
       aria-label={chartTitle}
       aria-busy={isLoading}
       className="
-        flex h-full min-h-[340px]
+        relative flex min-h-[340px]
         w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
-        bg-white p-4 shadow-sm
+        bg-white p-4
+        shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-blue-200
+        hover:shadow-[0_4px_24px_rgba(37,99,235,0.10)]
+        motion-reduce:transition-none
       "
     >
       {/* =================================
@@ -537,14 +543,14 @@ export default function DepartmentLicenseChart(
 
       <div
         className="
-          mb-3 flex shrink-0 flex-wrap
+          mb-2 flex shrink-0 flex-wrap
           items-start justify-between gap-2
         "
       >
         <div className="min-w-0">
           <h2
             className="
-              text-[15px] font-bold
+              text-base font-bold
               text-slate-900
             "
           >
@@ -620,7 +626,7 @@ export default function DepartmentLicenseChart(
         chartData.length > 0 && (
           <div
             className="
-              mb-3 flex shrink-0 flex-wrap
+              mb-2 flex shrink-0 flex-wrap
               items-center justify-between
               gap-x-3 gap-y-2
             "
@@ -729,6 +735,8 @@ export default function DepartmentLicenseChart(
             height: viewportHeight,
 
             scrollbarWidth: "thin",
+            scrollbarGutter: "stable",
+            overscrollBehaviorY: "contain",
           }}
         >
           <div
@@ -779,7 +787,7 @@ export default function DepartmentLicenseChart(
                 <YAxis
                   type="category"
                   dataKey="department"
-                  width={180}
+                  width={220}
                   interval={0}
                   tick={<DepartmentLabel />}
                   axisLine={false}
@@ -822,7 +830,7 @@ export default function DepartmentLicenseChart(
                     fill={PAID_COPILOT_COLOR}
                     radius={[0, 4, 4, 0]}
                     maxBarSize={
-                      productMode === "combined" ? 15 : 24
+                      productMode === "combined" ? 12 : 18
                     }
                     isAnimationActive={false}
                   />
@@ -835,7 +843,7 @@ export default function DepartmentLicenseChart(
                     fill={TEAMS_PREMIUM_COLOR}
                     radius={[0, 4, 4, 0]}
                     maxBarSize={
-                      productMode === "combined" ? 15 : 24
+                      productMode === "combined" ? 12 : 18
                     }
                     isAnimationActive={false}
                   />
@@ -965,7 +973,7 @@ export default function DepartmentLicenseChart(
         chartData.length > 0 && (
           <div
             className="
-              mt-3 shrink-0 space-y-1.5
+              mt-3 shrink-0 space-y-1
               border-t border-slate-100
               pt-3
             "
