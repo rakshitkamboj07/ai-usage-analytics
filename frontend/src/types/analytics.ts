@@ -1,3 +1,4 @@
+
 /* =========================================
    AI Usage Pulse - Analytics API Contracts
 
@@ -168,6 +169,21 @@ export interface DashboardTrends
 
 /* =========================================
    SECTION 03 - Department Usage Analytics
+
+   Shared response structure for:
+
+   - Protected department usage analytics.
+   - Administrator-only department adoption.
+
+   The endpoints have separate authorization
+   and runtime privacy validation policies.
+
+   Detailed department adoption contains
+   reported and active Copilot user counts.
+
+   Detailed adoption does not authorize
+   department-level prompt counts,
+   application activity or individual usage.
    ========================================= */
 
 export interface DepartmentUsage {
@@ -499,7 +515,14 @@ export interface AnalyticsEndpointResponses {
   readonly "/dashboard/trends":
     DashboardTrends;
 
+  // Standard protected department usage.
+  // Analytics.Reader or Analytics.Admin.
   readonly "/dashboard/departments":
+    DepartmentBreakdown;
+
+  // Restricted department adoption detail.
+  // Analytics.Admin and privacy approval required.
+  readonly "/dashboard/department-adoption/detail":
     DepartmentBreakdown;
 
   // Standard protected inventory.
@@ -549,12 +572,23 @@ export type AnalyticsEndpointResponse<
    - Cost totals must remain currency-specific.
    - Detailed department license inventory
      requires administrator authorization.
-   - Protected and detailed inventory must
+   - Detailed department adoption requires
+     administrator authorization and
+     separate backend privacy approval.
+   - Department adoption is calculated using
+     active Copilot users divided by
+     reported Copilot users.
+   - Department adoption is not workforce
+     adoption or license utilization.
+   - Protected and detailed endpoints must
      use separate runtime validation policies.
-   - Detailed inventory must not be shared
-     across authenticated user sessions.
+   - Restricted department analytics must
+     not be shared across authenticated
+     user sessions.
    - Small department counts may carry
      indirect identification risks.
+   - Department adoption detail does not
+     authorize prompt or application metrics.
 
    Employee-level leaderboard contracts
    are intentionally excluded pending

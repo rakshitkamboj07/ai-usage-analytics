@@ -399,6 +399,14 @@ def sync_microsoft_graph(
 
             department_count += 1
 
+        _sync_department_adoption_detail(
+            db=db,
+            department_rows=eligible_groups,
+            organization_rows=copilot_rows,
+            period_code=period_code,
+            refresh_date=refresh_date,
+        )
+
     logger.info(
         "Microsoft Graph aggregate synchronization "
         "completed."
@@ -416,6 +424,232 @@ def sync_microsoft_graph(
             department_license_count
         ),
         unmatched_report_rows=unmatched_report_rows,
+    )
+
+
+
+
+def _sync_department_adoption_detail(
+    db: Session,
+    department_rows: dict[str, list[dict[str, Any]]],
+    organization_rows: list[dict[str, Any]],
+    period_code: str,
+    refresh_date: date,
+) -> None:
+
+    from app.models import DepartmentAdoptionDetail
+
+    persistence_approved = all(
+        flag is True
+        for flag in (
+            settings.GRAPH_SYNC_LIVE_ENABLED,
+            settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+            settings.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED,
+            settings.PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED,
+        )
+    )
+
+    # Remove restricted data when persistence
+    # approval is no longer enabled.
+
+    if not persistence_approved:
+
+        db.execute(
+            delete(DepartmentAdoptionDetail)
+        )
+
+        return
+
+    # Detailed adoption is restricted to D90.
+
+    if period_code != "D90":
+        return
+
+    minimum_group_size = max(
+        10,
+        settings.PRIVACY_MIN_GROUP_SIZE,
+    )
+
+    if refresh_date > datetime.now(timezone.utc).date():
+        raise GraphSyncError(
+            "Invalid department adoption refresh date."
+        )
+
+    latest_refresh = db.scalar(
+        select(
+            func.max(
+                DepartmentAdoptionDetail.report_refresh_date
+            )
+        )
+    )
+
+    if (
+        latest_refresh is not None
+        and refresh_date < latest_refresh
+    ):
+        raise GraphSyncError(
+            "Older department adoption report cannot "
+            "replace the latest snapshot."
+        )
+
+    column = "Active Usage Days for All Apps"
+
+    def calculate_active_users(
+        rows: list[dict[str, Any]],
+    ) -> int | None:
+
+        values = [
+            _optional_integer(
+                row.get(column),
+                column,
+            )
+            for row in rows
+        ]
+
+        if any(
+            value is not None and value > 90
+            for value in values
+        ):
+            raise GraphSyncError(
+                "Invalid department adoption activity days."
+            )
+
+        if any(value is None for value in values):
+            return None
+
+        return sum(
+            value is not None and value > 0
+            for value in values
+        )
+
+    organization_active = calculate_active_users(
+        organization_rows
+    )
+
+    eligible_records = []
+
+    for department, rows in department_rows.items():
+
+        reported_users = len(rows)
+
+        if reported_users < minimum_group_size:
+            continue
+
+        active_users = calculate_active_users(rows)
+
+        # Missing source values are never converted
+        # into zero or estimated activity counts.
+
+        if active_users is None:
+            continue
+
+        if not 0 <= active_users <= reported_users:
+            raise GraphSyncError(
+                "Invalid department adoption aggregate."
+            )
+
+        eligible_records.append(
+            (
+                department,
+                reported_users,
+                active_users,
+            )
+        )
+
+    # Preserve residual-group protections when
+    # combining departmental and organization totals.
+
+    published_population = sum(
+        population
+        for _, population, _ in eligible_records
+    )
+
+    published_active = sum(
+        active
+        for _, _, active in eligible_records
+    )
+
+    residual_population = (
+        len(organization_rows)
+        - published_population
+    )
+
+    if residual_population < 0:
+        raise GraphSyncError(
+            "Invalid department adoption population."
+        )
+
+    if organization_active is None:
+
+        eligible_records = []
+
+    else:
+
+        residual_active = (
+            organization_active
+            - published_active
+        )
+
+        residual_inactive = (
+            residual_population
+            - residual_active
+        )
+
+        if (
+            residual_active < 0
+            or residual_inactive < 0
+        ):
+            raise GraphSyncError(
+                "Invalid department adoption residual counts."
+            )
+
+        if (
+            0 < residual_population < minimum_group_size
+            or 0 < residual_active < minimum_group_size
+            or 0 < residual_inactive < minimum_group_size
+        ):
+
+            eligible_records = []
+
+            logger.info(
+                "Detailed department adoption suppressed "
+                "to protect residual groups."
+            )
+
+    # Retain only the latest D90 snapshot.
+    # Replacement remains within the existing
+    # synchronization transaction.
+
+    db.execute(
+        delete(DepartmentAdoptionDetail)
+    )
+
+    for (
+        department,
+        reported_users,
+        active_users,
+    ) in eligible_records:
+
+        department_record = _get_department(
+            db,
+            department,
+        )
+
+        statement = insert(
+            DepartmentAdoptionDetail
+        ).values(
+            department_id=department_record.id,
+            period_code="D90",
+            report_refresh_date=refresh_date,
+            reported_users=reported_users,
+            active_users=active_users,
+        )
+
+        db.execute(statement)
+
+    logger.info(
+        "Restricted department adoption snapshot "
+        "synchronized."
     )
 
 

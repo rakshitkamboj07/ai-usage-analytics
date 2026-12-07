@@ -25,46 +25,25 @@ export interface HistoricalUsageTrendPoint {
   readonly users: number | null;
 }
 
-/* =========================================
-   Chart Component Contracts
-
-   Preserve compatibility with existing
-   illustrative chart consumers.
-
-   Historical mode accepts only validated
-   organization-level observations.
-   ========================================= */
-
 interface LegacyUsageTrendChartProps {
   mode?: "legacy";
-
   data: UsageTrendPoint[];
-
   year: number;
-
   isIllustrative?: boolean;
 }
 
 interface HistoricalUsageTrendChartProps {
   mode: "historical";
-
   data: readonly HistoricalUsageTrendPoint[];
-
   reportRefreshDate: string | null;
-
   periodStart: string | null;
   periodEnd: string | null;
-
   unavailableReason: string | null;
 }
 
 type UsageTrendChartProps =
   | LegacyUsageTrendChartProps
   | HistoricalUsageTrendChartProps;
-
-/* =========================================
-   Internal Chart Contract
-   ========================================= */
 
 interface ChartPoint {
   readonly label: string;
@@ -126,9 +105,6 @@ function isValidUserCount(
 
 /* =========================================
    Dynamic Axis Scaling
-
-   Avoid a fixed minimum of 1,000 users
-   for smaller organization populations.
    ========================================= */
 
 function getAxisMaximum(
@@ -151,9 +127,7 @@ function getAxisMaximum(
 
   const magnitude = Math.pow(
     10,
-    Math.floor(
-      Math.log10(maximum),
-    ),
+    Math.floor(Math.log10(maximum)),
   );
 
   const step = Math.max(
@@ -188,19 +162,13 @@ export default function UsageTrendChart(
     props.mode === "historical"
       ? props.data.map((point) => ({
           label: point.date,
-
-          users: isValidUserCount(
-            point.users,
-          )
+          users: isValidUserCount(point.users)
             ? point.users
             : null,
         }))
       : props.data.map((point) => ({
           label: point.month,
-
-          users: isValidUserCount(
-            point.users,
-          )
+          users: isValidUserCount(point.users)
             ? point.users
             : null,
         }));
@@ -252,25 +220,40 @@ export default function UsageTrendChart(
 
   return (
     <section
-      className="
-        flex h-[300px] min-w-0 flex-col
-        rounded-xl border border-[#D7E0ED]
+      className={`
+        relative flex w-full min-w-0
+        flex-col rounded-xl
+        border border-[#D7E0ED]
         bg-white p-4
         shadow-[0_2px_5px_rgba(15,23,42,0.05)]
-      "
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-indigo-200
+        hover:shadow-[0_4px_24px_rgba(79,70,229,0.10)]
+        motion-reduce:transition-none
+        ${
+          isHistorical
+            ? "min-h-[460px]"
+            : "h-[300px]"
+        }
+      `}
     >
       {/* =================================
-          Chart Heading
+          Standardized Chart Heading
           ================================= */}
 
       <div
-        className="
+        className={`
           mb-3 flex shrink-0 flex-wrap
           items-start justify-between gap-2
-        "
+          ${isHistorical ? "min-h-[64px]" : ""}
+        `}
       >
         <div className="min-w-0">
-          <h2 className="text-base font-bold text-[#0F172A]">
+          <h2 className="
+            text-base font-bold
+            text-[#0F172A]
+          ">
             {heading}
           </h2>
 
@@ -284,7 +267,10 @@ export default function UsageTrendChart(
 
           {reportingWindow !== null &&
             canDisplayChart && (
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="
+                mt-1 text-[10px]
+                text-slate-500
+              ">
                 {reportingWindow}
               </p>
             )}
@@ -305,14 +291,18 @@ export default function UsageTrendChart(
       </div>
 
       {/* =================================
-          Dynamic Area Chart
+          Standardized Plotting Area
           ================================= */}
 
       <div
-        className="
-          relative min-h-0 min-w-0
-          w-full flex-1
-        "
+        className={`
+          relative w-full min-w-0
+          ${
+            isHistorical
+              ? "h-[240px] min-h-[240px] shrink-0"
+              : "min-h-0 flex-1"
+          }
+        `}
       >
         {!canDisplayChart ? (
           <div
@@ -323,11 +313,17 @@ export default function UsageTrendChart(
               px-4 text-center
             "
           >
-            <p className="text-sm font-medium text-slate-600">
+            <p className="
+              text-sm font-medium
+              text-slate-600
+            ">
               No usage trend available
             </p>
 
-            <p className="mt-2 max-w-xs text-xs leading-relaxed text-slate-500">
+            <p className="
+              mt-2 max-w-xs text-xs
+              leading-relaxed text-slate-500
+            ">
               {unavailableReason ??
                 "No active-user observations are available for this reporting period."}
             </p>
@@ -335,20 +331,19 @@ export default function UsageTrendChart(
         ) : (
           <ResponsiveContainer
             width="100%"
-            height="100%"
+            height={isHistorical ? 240 : "100%"}
+            minWidth={0}
           >
             <AreaChart
               data={chartData}
               margin={{
-                top: 8,
-                right: 10,
+                top: 12,
+                right: 15,
                 left: 0,
-                bottom: 4,
+                bottom: 10,
               }}
             >
-              {/* =============================
-                  Purple Gradient
-                  ============================= */}
+              {/* Purple Gradient */}
 
               <defs>
                 <linearGradient
@@ -372,18 +367,15 @@ export default function UsageTrendChart(
                 </linearGradient>
               </defs>
 
-              {/* =============================
-                  Horizontal Grid Lines
-                  ============================= */}
+              {/* Standardized Grid */}
 
               <CartesianGrid
                 stroke="#E2E8F0"
+                strokeDasharray="4 4"
                 vertical={false}
               />
 
-              {/* =============================
-                  Reporting Date Labels
-                  ============================= */}
+              {/* Reporting Date Labels */}
 
               <XAxis
                 dataKey="label"
@@ -392,8 +384,8 @@ export default function UsageTrendChart(
                 }}
                 tickLine={false}
                 tickMargin={8}
-                minTickGap={18}
-                height={28}
+                minTickGap={20}
+                height={30}
                 tick={{
                   fontSize: 11,
                   fill: "#475569",
@@ -407,21 +399,16 @@ export default function UsageTrendChart(
                 }
               />
 
-              {/* =============================
-                  Dynamic User Count Axis
-                  ============================= */}
+              {/* Dynamic User Count Axis */}
 
               <YAxis
-                domain={[
-                  0,
-                  axisMaximum,
-                ]}
+                domain={[0, axisMaximum]}
                 tickCount={6}
                 allowDecimals={false}
                 axisLine={false}
                 tickLine={false}
                 tickMargin={8}
-                width={65}
+                width={60}
                 tick={{
                   fontSize: 11,
                   fill: "#475569",
@@ -433,12 +420,7 @@ export default function UsageTrendChart(
                 }
               />
 
-              {/* =============================
-                  Interactive Tooltip
-
-                  Missing observations are
-                  never converted to zero.
-                  ============================= */}
+              {/* Interactive Tooltip */}
 
               <Tooltip
                 filterNull={false}
@@ -461,27 +443,20 @@ export default function UsageTrendChart(
                 }
                 formatter={(value) => [
                   isValidUserCount(value)
-                    ? numberFormatter.format(
-                        value,
-                      )
+                    ? numberFormatter.format(value)
                     : "Unavailable",
                   "Active users",
                 ]}
               />
 
-              {/* =============================
-                  Historical Usage Trend
-
-                  Never connect missing or
-                  privacy-suppressed values.
-                  ============================= */}
+              {/* Historical Usage Trend */}
 
               <Area
                 type="linear"
                 dataKey="users"
                 name="Active Users"
                 stroke="#4338CA"
-                strokeWidth={2.4}
+                strokeWidth={2.5}
                 fill={`url(#${gradientId})`}
                 connectNulls={false}
                 animationDuration={700}
@@ -492,7 +467,7 @@ export default function UsageTrendChart(
                 dot={
                   isHistorical
                     ? {
-                        r: 1.8,
+                        r: 2,
                         fill: "#6366F1",
                         stroke: "#4338CA",
                         strokeWidth: 1,
@@ -517,39 +492,73 @@ export default function UsageTrendChart(
       </div>
 
       {/* =================================
-          Historical Reporting Metadata
+          Bottom-Aligned Reporting Metadata
           ================================= */}
 
       {props.mode === "historical" &&
         canDisplayChart && (
-          <div
-            className="
-              mt-2 shrink-0 border-t
-              border-slate-100 pt-2
-              text-[10px] leading-relaxed
-              text-slate-500
-            "
-          >
-            {props.reportRefreshDate !== null && (
-              <p>
-                Report refreshed:{" "}
-                {formatReportDate(
-                  props.reportRefreshDate,
-                  true,
-                )}
-              </p>
-            )}
+          <div className="mt-auto pt-4">
+            <div
+              className="
+                min-h-[80px] shrink-0
+                space-y-1
+                border-t border-slate-100
+                pt-3 text-[10px]
+                leading-relaxed
+                text-slate-500
+              "
+            >
+              {props.reportRefreshDate !== null && (
+                <p>
+                  Report refreshed:{" "}
+                  {formatReportDate(
+                    props.reportRefreshDate,
+                    true,
+                  )}
+                </p>
+              )}
 
-            {unavailableObservations > 0 && (
               <p>
-                {unavailableObservations}{" "}
-                unavailable observations.
-                Gaps indicate missing or
-                privacy-suppressed data.
+                Data coverage:{" "}
+                {chartData.length -
+                  unavailableObservations}
+                {" of "}
+                {chartData.length} observations.
               </p>
-            )}
+
+              <p>
+                Organization-level reported
+                active-user observations.
+              </p>
+
+              {unavailableObservations > 0 && (
+                <p>
+                  {unavailableObservations}{" "}
+                  unavailable observations.
+                  Gaps indicate missing or
+                  privacy-suppressed data.
+                </p>
+              )}
+            </div>
           </div>
         )}
     </section>
   );
 }
+
+/* =========================================
+   Data Integrity and Design Notes
+
+   - Historical card minimum height: 460px.
+   - Historical plotting height: 240px.
+   - Standardized chart heading.
+   - Bottom-aligned reporting metadata.
+   - Subtle indigo hover glow.
+   - Reduced-motion transition support.
+   - Legacy card dimensions preserved.
+   - No fabricated observations.
+   - Missing values remain null.
+   - Confirmed zero values remain zero.
+   - No employee-level analytics.
+   - Backend privacy controls unchanged.
+   ========================================= */

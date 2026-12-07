@@ -58,6 +58,11 @@ interface LegacyDepartmentLicenseChartProps {
 interface InventoryDepartmentLicenseChartProps {
   readonly inventoryMode: true;
 
+  readonly productMode?:
+    | "combined"
+    | "paid_copilot"
+    | "teams_premium";
+
   readonly data:
     readonly DepartmentLicenseInventoryItem[];
 
@@ -319,6 +324,24 @@ export default function DepartmentLicenseChart(
   const inventoryMode =
     props.inventoryMode === true;
 
+  const productMode =
+    props.inventoryMode === true
+      ? props.productMode ?? "combined"
+      : "combined";
+
+  const showPaidCopilot =
+    productMode !== "teams_premium";
+
+  const showTeamsPremium =
+    productMode !== "paid_copilot";
+
+  const chartTitle =
+    productMode === "paid_copilot"
+      ? "Department-wise Copilot License Allocation"
+      : productMode === "teams_premium"
+        ? "Department-wise Teams Premium License Allocation"
+        : "Department-wise License Allocation";
+
   const detailedInventory =
     props.inventoryMode === true &&
     props.detailedInventory === true;
@@ -377,8 +400,42 @@ export default function DepartmentLicenseChart(
     hasInvalidRecords
       ? []
       : inventoryData
-          .filter(hasPositiveAssignments)
-          .sort(compareInventoryItems);
+          .filter((item) => {
+            if (productMode === "combined") {
+              return hasPositiveAssignments(item);
+            }
+
+            const assigned =
+              productMode === "paid_copilot"
+                ? item.paidCopilotAssigned
+                : item.teamsPremiumAssigned;
+
+            return assigned !== null && assigned > 0;
+          })
+          .sort((left, right) => {
+            if (productMode === "combined") {
+              return compareInventoryItems(left, right);
+            }
+
+            const leftCount =
+              productMode === "paid_copilot"
+                ? left.paidCopilotAssigned
+                : left.teamsPremiumAssigned;
+
+            const rightCount =
+              productMode === "paid_copilot"
+                ? right.paidCopilotAssigned
+                : right.teamsPremiumAssigned;
+
+            return (
+              (rightCount ?? 0) - (leftCount ?? 0) ||
+              left.department.localeCompare(
+                right.department,
+                "en",
+              ) ||
+              left.departmentId - right.departmentId
+            );
+          });
 
   /* =======================================
      Prepare Chart Rows
@@ -411,8 +468,10 @@ export default function DepartmentLicenseChart(
     inventoryMode &&
     inventoryData.some(
       (item) =>
-        item.paidCopilotAssigned === null ||
-        item.teamsPremiumAssigned === null,
+        (showPaidCopilot &&
+          item.paidCopilotAssigned === null) ||
+        (showTeamsPremium &&
+          item.teamsPremiumAssigned === null),
     );
 
   const excludedDepartmentCount =
@@ -463,7 +522,7 @@ export default function DepartmentLicenseChart(
 
   return (
     <section
-      aria-label="Department-wise License Allocation"
+      aria-label={chartTitle}
       aria-busy={isLoading}
       className="
         flex h-full min-h-[340px]
@@ -489,7 +548,7 @@ export default function DepartmentLicenseChart(
               text-slate-900
             "
           >
-            Department-wise License Allocation
+            {chartTitle}
           </h2>
 
           <p
@@ -499,7 +558,11 @@ export default function DepartmentLicenseChart(
             "
           >
             {inventoryMode
-              ? "Assigned license seats by department and product"
+              ? productMode === "paid_copilot"
+                ? "Assigned Paid Copilot licenses by department"
+                : productMode === "teams_premium"
+                  ? "Assigned Teams Premium licenses by department"
+                  : "Assigned license seats by department and product"
               : "Assigned vs. active licenses by department"}
           </p>
 
@@ -582,51 +645,29 @@ export default function DepartmentLicenseChart(
                 gap-x-3 gap-y-1
               "
             >
-              <div
-                className="
-                  flex items-center gap-1.5
-                "
-              >
-                <span
-                  aria-hidden="true"
-                  className="
-                    h-2.5 w-2.5
-                    rounded-sm bg-[#2563EB]
-                  "
-                />
+              {showPaidCopilot && (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-sm bg-[#2563EB]"
+                  />
+                  <span className="text-[10px] text-slate-600">
+                    Paid Copilot
+                  </span>
+                </div>
+              )}
 
-                <span
-                  className="
-                    text-[10px]
-                    text-slate-600
-                  "
-                >
-                  Paid Copilot
-                </span>
-              </div>
-
-              <div
-                className="
-                  flex items-center gap-1.5
-                "
-              >
-                <span
-                  aria-hidden="true"
-                  className="
-                    h-2.5 w-2.5
-                    rounded-sm bg-[#0D9488]
-                  "
-                />
-
-                <span
-                  className="
-                    text-[10px]
-                    text-slate-600
-                  "
-                >
-                  Teams Premium
-                </span>
-              </div>
+              {showTeamsPremium && (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-sm bg-[#0D9488]"
+                  />
+                  <span className="text-[10px] text-slate-600">
+                    Teams Premium
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -774,23 +815,31 @@ export default function DepartmentLicenseChart(
                   isAnimationActive={false}
                 />
 
-                <Bar
-                  dataKey="paidCopilotAssigned"
-                  name="Paid Copilot"
-                  fill={PAID_COPILOT_COLOR}
-                  radius={[0, 4, 4, 0]}
-                  maxBarSize={15}
-                  isAnimationActive={false}
-                />
+                {showPaidCopilot && (
+                  <Bar
+                    dataKey="paidCopilotAssigned"
+                    name="Paid Copilot"
+                    fill={PAID_COPILOT_COLOR}
+                    radius={[0, 4, 4, 0]}
+                    maxBarSize={
+                      productMode === "combined" ? 15 : 24
+                    }
+                    isAnimationActive={false}
+                  />
+                )}
 
-                <Bar
-                  dataKey="teamsPremiumAssigned"
-                  name="Teams Premium"
-                  fill={TEAMS_PREMIUM_COLOR}
-                  radius={[0, 4, 4, 0]}
-                  maxBarSize={15}
-                  isAnimationActive={false}
-                />
+                {showTeamsPremium && (
+                  <Bar
+                    dataKey="teamsPremiumAssigned"
+                    name="Teams Premium"
+                    fill={TEAMS_PREMIUM_COLOR}
+                    radius={[0, 4, 4, 0]}
+                    maxBarSize={
+                      productMode === "combined" ? 15 : 24
+                    }
+                    isAnimationActive={false}
+                  />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>

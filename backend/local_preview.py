@@ -1,4 +1,5 @@
 
+import os
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ from app.services.dashboard import (
     get_dashboard_overview,
     get_dashboard_trends,
     get_department_breakdown,
+    get_department_adoption_detail,
     get_department_license_breakdown,
     get_department_license_detail,
 )
@@ -108,6 +110,25 @@ async def lifespan(app: FastAPI):
         print("Access is restricted to localhost.")
         print("Keep this session token private.")
         print("Session validity: 30 minutes.")
+
+        print(
+            "Detailed department license preview: "
+            + (
+                "enabled"
+                if department_detail_preview_approved()
+                else "disabled"
+            )
+        )
+
+        print(
+            "Restricted department adoption preview: "
+            + (
+                "enabled"
+                if department_adoption_preview_approved()
+                else "disabled"
+            )
+        )
+
         print(f"Session token: {session.token}\n")
 
         yield
@@ -220,8 +241,6 @@ def require_preview_access(
 
 def department_detail_preview_approved() -> bool:
 
-    import os
-
     return (
         settings.ENVIRONMENT == "development"
         and os.environ.get(
@@ -232,6 +251,64 @@ def department_detail_preview_approved() -> bool:
         and settings.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED is True
         and settings.PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED is True
     )
+
+
+# ==========================================
+# Restricted department adoption approval
+#
+# This is a separate local preview policy.
+#
+# Existing license preview approval does
+# not authorize department adoption.
+#
+# Disabled by default.
+# ==========================================
+
+def department_adoption_preview_approved() -> bool:
+
+    return (
+        settings.ENVIRONMENT == "development"
+
+        and os.environ.get(
+            "LOCAL_PREVIEW_DEPARTMENT_ADOPTION_APPROVED"
+        ) == "true"
+
+        and settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED is True
+
+        and settings.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED is True
+
+        and settings.PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED is True
+
+        and settings.PRIVACY_DEPARTMENT_ADOPTION_RELEASE_APPROVED is True
+    )
+
+
+# ==========================================
+# Restricted adoption preview authorization
+#
+# Requires a valid local session and
+# explicit department adoption approval.
+#
+# Does not grant Analytics.Admin or bypass
+# production Entra authorization.
+# ==========================================
+
+def require_department_adoption_preview_access(
+    _: None = Depends(require_preview_access),
+) -> None:
+
+    if not department_adoption_preview_approved():
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Restricted department adoption "
+                "preview is not enabled or approved."
+            ),
+            headers={
+                "Cache-Control": "no-store",
+            },
+        )
 
 
 # ==========================================
@@ -262,6 +339,13 @@ def dashboard_trends(
     return get_dashboard_trends(db)
 
 
+# ==========================================
+# Protected department usage
+#
+# Always uses the standard privacy-
+# protected department service.
+# ==========================================
+
 @app.get(
     "/api/v1/dashboard/departments",
     response_model=DepartmentBreakdown,
@@ -273,6 +357,40 @@ def dashboard_departments(
 
     return get_department_breakdown(db)
 
+
+# ==========================================
+# Restricted department adoption preview
+#
+# Separate endpoint for Chart 6.
+#
+# Returns only released department adoption
+# counts from the dedicated backend service.
+#
+# No employee-level records.
+# No department prompt metrics.
+# No department application activity.
+# No automatic fallback.
+# ==========================================
+
+@app.get(
+    "/api/v1/dashboard/department-adoption/detail",
+    response_model=DepartmentBreakdown,
+    dependencies=[
+        Depends(
+            require_department_adoption_preview_access
+        ),
+    ],
+)
+def dashboard_department_adoption_detail(
+    db: Session = Depends(get_db),
+) -> DepartmentBreakdown:
+
+    return get_department_adoption_detail(db)
+
+
+# ==========================================
+# Existing department license preview
+# ==========================================
 
 @app.get(
     "/api/v1/dashboard/department-licenses",

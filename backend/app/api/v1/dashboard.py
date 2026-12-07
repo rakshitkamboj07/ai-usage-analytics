@@ -1,3 +1,4 @@
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -25,6 +26,7 @@ from app.services.dashboard import (
     get_dashboard_overview,
     get_dashboard_trends,
     get_department_breakdown,
+    get_department_adoption_detail,
     get_department_license_breakdown,
     get_department_license_detail,
     get_dashboard_top_users,
@@ -60,6 +62,32 @@ def require_department_license_release() -> None:
         )
 
 
+def require_department_adoption_release() -> None:
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED,
+        settings.PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_ADOPTION_RELEASE_APPROVED,
+    )
+
+    if not all(
+        control is True
+        for control in required_controls
+    ):
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Detailed department adoption "
+                "is not available."
+            ),
+            headers={
+                "Cache-Control": "no-store",
+            },
+        )
+
+
 @router.get(
     "/overview",
     response_model=DashboardOverview,
@@ -91,6 +119,24 @@ def dashboard_departments(
 ) -> DepartmentBreakdown:
 
     return get_department_breakdown(db)
+
+
+@router.get(
+    "/department-adoption/detail",
+    response_model=DepartmentBreakdown,
+    dependencies=[
+        Depends(require_analytics_admin),
+        Depends(require_department_adoption_release),
+    ],
+)
+def dashboard_department_adoption_detail(
+    response: Response,
+    db: Session = Depends(get_db),
+) -> DepartmentBreakdown:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_department_adoption_detail(db)
 
 
 @router.get(

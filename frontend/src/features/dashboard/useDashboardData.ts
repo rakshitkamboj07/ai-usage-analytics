@@ -3,6 +3,7 @@ import {
   useDashboardOverview,
   useDashboardTrends,
   useDepartmentBreakdown,
+  useDepartmentAdoptionDetail,
   useDepartmentLicenseBreakdown,
   useDepartmentLicenseDetail,
   useCostOverview,
@@ -27,9 +28,12 @@ import {
 
 import {
   isPreviewEnabled,
+  isDepartmentAdoptionPreviewEnabled,
+  hasActivePreviewSession,
 } from "../../services/previewSession";
 
 import type {
+  DepartmentBreakdown,
   DepartmentLicenseBreakdown,
 } from "../../types/analytics";
 
@@ -40,11 +44,8 @@ import type {
 /* =========================================
    Dashboard Access Configuration
 
-   isAdmin must originate from the
-   authenticated session.
-
-   Detailed department inventory is
-   disabled by default.
+   Production administrator access and
+   local preview access remain separate.
    ========================================= */
 
 export interface DashboardAccessOptions {
@@ -57,7 +58,20 @@ export interface DashboardAccessOptions {
   readonly isAdmin?: boolean;
 
   readonly canViewDepartmentLicenseDetail?: boolean;
+
+  readonly canViewDepartmentAdoptionDetail?: boolean;
+
+  readonly allowDepartmentAdoptionPreview?: boolean;
 }
+
+/* =========================================
+   Restricted Adoption Access Mode
+   ========================================= */
+
+export type DepartmentAdoptionAccessMode =
+  | "disabled"
+  | "admin"
+  | "local-preview";
 
 /* =========================================
    Dashboard Section State
@@ -82,6 +96,8 @@ export interface DashboardSections {
 
   readonly departments: DashboardSectionState;
 
+  readonly departmentAdoptionDetail: DashboardSectionState;
+
   readonly departmentLicenses: DashboardSectionState;
 
   readonly departmentLicenseDetail: DashboardSectionState;
@@ -94,19 +110,20 @@ export interface DashboardSections {
 /* =========================================
    Dashboard Controller Result
 
-   Detailed department inventory remains
-   separate from the standard dashboard
-   analytics view model.
-
-   This prevents restricted inventory
-   from automatically entering existing
-   Reader-level charts.
+   Restricted analytics remain separate
+   from the standard dashboard view model.
    ========================================= */
 
 export interface DashboardDataResult {
   readonly status: DashboardSectionStatus;
 
   readonly data: DashboardAnalyticsViewModel | null;
+
+  readonly departmentAdoptionDetail:
+    DepartmentBreakdown | null;
+
+  readonly departmentAdoptionAccessMode:
+    DepartmentAdoptionAccessMode;
 
   readonly departmentLicenseDetail:
     DepartmentLicenseBreakdown | null;
@@ -132,17 +149,31 @@ interface QueryState {
   readonly error: unknown;
 }
 
+interface RestrictedQueryState
+  extends QueryState {
+
+  readonly isFetching: boolean;
+
+  readonly fetchStatus:
+    | "fetching"
+    | "paused"
+    | "idle";
+}
+
 /* =========================================
-   Resolve Section State
+   Resolve Standard Section State
    ========================================= */
 
 function resolveSectionState(
   enabled: boolean,
+
   query: QueryState,
 ): DashboardSectionState {
+
   if (!enabled) {
     return {
       status: "disabled",
+
       error: null,
     };
   }
@@ -150,47 +181,112 @@ function resolveSectionState(
   if (query.isError) {
     return {
       status: "error",
-      error: normalizeApiError(query.error),
+
+      error: normalizeApiError(
+        query.error,
+      ),
     };
   }
 
   if (query.isSuccess) {
     return {
       status: "success",
+
       error: null,
     };
   }
 
   return {
     status: "loading",
+
     error: null,
   };
 }
 
 /* =========================================
-   Resolve Dashboard Access
+   Resolve Restricted Section State
 
-   Queries require explicit activation
-   and an isolated cache scope.
+   Never expose restricted records during
+   pending or paused revalidation.
+   ========================================= */
+
+function resolveRestrictedSectionState(
+  enabled: boolean,
+
+  query: RestrictedQueryState,
+): DashboardSectionState {
+
+  if (!enabled) {
+    return {
+      status: "disabled",
+
+      error: null,
+    };
+  }
+
+  if (query.isError) {
+    return {
+      status: "error",
+
+      error: normalizeApiError(
+        query.error,
+      ),
+    };
+  }
+
+  if (
+    query.isFetching ||
+
+    query.fetchStatus !== "idle"
+  ) {
+    return {
+      status: "loading",
+
+      error: null,
+    };
+  }
+
+  return resolveSectionState(
+    enabled,
+
+    query,
+  );
+}
+
+/* =========================================
+   Resolve Dashboard Access
    ========================================= */
 
 function resolveAccess(
   options: DashboardAccessOptions,
 ): AnalyticsQueryOptions {
+
   const cacheScope =
     options.cacheScope?.trim() ?? "";
 
+  const previewMode =
+    isPreviewEnabled();
+
+  const validPreviewSession =
+    !previewMode ||
+    hasActivePreviewSession(cacheScope);
+
   const enabled =
     options.enabled === true &&
+
     cacheScope.length > 0 &&
-    cacheScope !== "disabled";
+
+    cacheScope !== "disabled" &&
+
+    validPreviewSession;
 
   return {
     enabled,
 
-    cacheScope: enabled
-      ? cacheScope
-      : "disabled",
+    cacheScope:
+      enabled
+        ? cacheScope
+        : "disabled",
   };
 }
 
@@ -201,8 +297,10 @@ function resolveAccess(
 function isAccessFailure(
   section: DashboardSectionState,
 ): boolean {
+
   return (
     section.error?.code === "UNAUTHENTICATED" ||
+
     section.error?.code === "FORBIDDEN"
   );
 }
@@ -214,11 +312,15 @@ function isAccessFailure(
 export function useDashboardData(
   options: DashboardAccessOptions = {},
 ): DashboardDataResult {
-  const access = resolveAccess(options);
 
-  const enabled = access.enabled === true;
+  const access =
+    resolveAccess(options);
 
-  const previewMode = isPreviewEnabled();
+  const enabled =
+    access.enabled === true;
+
+  const previewMode =
+    isPreviewEnabled();
 
   /* =======================================
      Primary Dashboard Query
@@ -229,30 +331,33 @@ export function useDashboardData(
 
   /* =======================================
      Secondary Query Access
-
-     Secondary requests are enabled only
-     after the overview query succeeds.
      ======================================= */
 
   const secondaryEnabled =
     enabled &&
+
     overviewQuery.isSuccess;
 
   const secondaryAccess: AnalyticsQueryOptions = {
+
     enabled: secondaryEnabled,
 
     cacheScope: access.cacheScope,
   };
 
   /* =======================================
-     Approved Aggregate Dashboard Queries
+     Standard Aggregate Dashboard Queries
      ======================================= */
 
   const trendsQuery =
-    useDashboardTrends(secondaryAccess);
+    useDashboardTrends(
+      secondaryAccess,
+    );
 
   const departmentsQuery =
-    useDepartmentBreakdown(secondaryAccess);
+    useDepartmentBreakdown(
+      secondaryAccess,
+    );
 
   const departmentLicensesQuery =
     useDepartmentLicenseBreakdown(
@@ -260,106 +365,216 @@ export function useDashboardData(
     );
 
   /* =======================================
-     Administrator Department License Access
-
-     Detailed inventory requires:
-
-     - Successful primary dashboard access.
-     - Non-preview authenticated session.
-     - Administrator role.
-     - Explicit feature activation.
-
-     Backend authorization and privacy
-     approval remain authoritative.
+     Production Administrator Access
      ======================================= */
 
-  const departmentLicenseDetailEnabled =
+  const administratorAccess =
     secondaryEnabled &&
-    !previewMode &&
-    options.isAdmin === true &&
-    options.canViewDepartmentLicenseDetail === true;
 
-  const departmentLicenseDetailQuery =
-    useDepartmentLicenseDetail({
-      enabled: departmentLicenseDetailEnabled,
+    !previewMode &&
+
+    options.isAdmin === true;
+
+  /* =======================================
+     Production Department Adoption Access
+     ======================================= */
+
+  const productionAdoptionEnabled =
+    administratorAccess &&
+
+    options.canViewDepartmentAdoptionDetail === true;
+
+  /* =======================================
+     Controlled Local Adoption Preview
+
+     Requires:
+     - Successful overview request.
+     - Development preview mode.
+     - Explicit frontend preview flag.
+     - Explicit caller permission.
+     - Valid matching preview session.
+
+     Backend privacy approval remains
+     mandatory for actual data release.
+     ======================================= */
+
+  const previewAdoptionEnabled =
+    secondaryEnabled &&
+
+    previewMode &&
+
+    options.allowDepartmentAdoptionPreview === true &&
+
+    isDepartmentAdoptionPreviewEnabled() &&
+
+    hasActivePreviewSession(
+      access.cacheScope ?? "",
+    );
+
+  /* =======================================
+     Resolve Restricted Adoption Access Mode
+     ======================================= */
+
+  const departmentAdoptionAccessMode:
+    DepartmentAdoptionAccessMode =
+
+      productionAdoptionEnabled
+
+        ? "admin"
+
+        : previewAdoptionEnabled
+
+          ? "local-preview"
+
+          : "disabled";
+
+  const departmentAdoptionDetailEnabled =
+    departmentAdoptionAccessMode !== "disabled";
+
+  /* =======================================
+     Restricted Department Adoption Query
+     ======================================= */
+
+  const departmentAdoptionDetailQuery =
+    useDepartmentAdoptionDetail({
+
+      enabled:
+        departmentAdoptionDetailEnabled,
 
       isAdmin:
-        !previewMode &&
-        options.isAdmin === true,
+        productionAdoptionEnabled,
+
+      allowLocalPreview:
+        previewAdoptionEnabled,
 
       cacheScope:
-        departmentLicenseDetailEnabled
+        departmentAdoptionDetailEnabled
+
           ? access.cacheScope
+
           : "disabled",
     });
 
   /* =======================================
-     Restricted Feature Access
+     Administrator Department License
 
-     Local preview does not expose cost,
-     recommendation or detailed department
-     inventory endpoints.
+     Production access only.
+
+     Adoption preview permission does not
+     authorize detailed license requests.
+     ======================================= */
+
+  const departmentLicenseDetailEnabled =
+    administratorAccess &&
+
+    options.canViewDepartmentLicenseDetail === true;
+
+  const departmentLicenseDetailQuery =
+    useDepartmentLicenseDetail({
+
+      enabled:
+        departmentLicenseDetailEnabled,
+
+      isAdmin:
+        administratorAccess,
+
+      cacheScope:
+        departmentLicenseDetailEnabled
+
+          ? access.cacheScope
+
+          : "disabled",
+    });
+
+  /* =======================================
+     Other Restricted Features
      ======================================= */
 
   const costsEnabled =
     secondaryEnabled &&
+
     !previewMode &&
+
     options.canViewCosts === true;
 
   const recommendationsEnabled =
     secondaryEnabled &&
+
     !previewMode;
 
-  const costsQuery = useCostOverview({
-    enabled: costsEnabled,
+  const costsQuery =
+    useCostOverview({
 
-    cacheScope: access.cacheScope,
-  });
+      enabled:
+        costsEnabled,
+
+      cacheScope:
+        access.cacheScope,
+    });
 
   const recommendationsQuery =
     useRecommendations({
-      enabled: recommendationsEnabled,
 
-      cacheScope: access.cacheScope,
+      enabled:
+        recommendationsEnabled,
+
+      cacheScope:
+        access.cacheScope,
     });
 
   /* =======================================
-     Resolve Independent Section States
+     Independent Section States
      ======================================= */
 
   const sections: DashboardSections = {
+
     overview: resolveSectionState(
       enabled,
+
       overviewQuery,
     ),
 
     trends: resolveSectionState(
       secondaryEnabled,
+
       trendsQuery,
     ),
 
     departments: resolveSectionState(
       secondaryEnabled,
+
       departmentsQuery,
     ),
 
+    departmentAdoptionDetail:
+      resolveRestrictedSectionState(
+        departmentAdoptionDetailEnabled,
+
+        departmentAdoptionDetailQuery,
+      ),
+
     departmentLicenses: resolveSectionState(
       secondaryEnabled,
+
       departmentLicensesQuery,
     ),
 
-    departmentLicenseDetail: resolveSectionState(
-      departmentLicenseDetailEnabled,
-      departmentLicenseDetailQuery,
-    ),
+    departmentLicenseDetail:
+      resolveRestrictedSectionState(
+        departmentLicenseDetailEnabled,
+
+        departmentLicenseDetailQuery,
+      ),
 
     costs: resolveSectionState(
       costsEnabled,
+
       costsQuery,
     ),
 
     recommendations: resolveSectionState(
       recommendationsEnabled,
+
       recommendationsQuery,
     ),
   };
@@ -370,30 +585,43 @@ export function useDashboardData(
 
   const isFetching =
     enabled &&
+
     (
       overviewQuery.isFetching ||
 
       (
         secondaryEnabled &&
+
         (
           trendsQuery.isFetching ||
+
           departmentsQuery.isFetching ||
+
           departmentLicensesQuery.isFetching
         )
       ) ||
 
       (
+        departmentAdoptionDetailEnabled &&
+
+        departmentAdoptionDetailQuery.isFetching
+      ) ||
+
+      (
         departmentLicenseDetailEnabled &&
+
         departmentLicenseDetailQuery.isFetching
       ) ||
 
       (
         costsEnabled &&
+
         costsQuery.isFetching
       ) ||
 
       (
         recommendationsEnabled &&
+
         recommendationsQuery.isFetching
       )
     );
@@ -403,10 +631,15 @@ export function useDashboardData(
      ======================================= */
 
   if (!enabled) {
+
     return {
       status: "disabled",
 
       data: null,
+
+      departmentAdoptionDetail: null,
+
+      departmentAdoptionAccessMode: "disabled",
 
       departmentLicenseDetail: null,
 
@@ -423,10 +656,15 @@ export function useDashboardData(
      ======================================= */
 
   if (overviewQuery.isError) {
+
     return {
       status: "error",
 
       data: null,
+
+      departmentAdoptionDetail: null,
+
+      departmentAdoptionAccessMode: "disabled",
 
       departmentLicenseDetail: null,
 
@@ -441,26 +679,43 @@ export function useDashboardData(
   }
 
   /* =======================================
-     Preview Access Failure
+     Preview Session Access Failure
 
-     Do not continue displaying analytics
-     after an aggregate endpoint rejects
-     preview authorization.
+     Authorization failures invalidate
+     displayed dashboard analytics.
+
+     An unavailable restricted report,
+     including a disabled privacy policy,
+     does not automatically invalidate
+     other successful aggregate requests.
      ======================================= */
 
   if (previewMode) {
+
     const failedSection = [
+
       sections.overview,
+
       sections.trends,
+
       sections.departments,
+
       sections.departmentLicenses,
+
+      sections.departmentAdoptionDetail,
+
     ].find(isAccessFailure);
 
     if (failedSection) {
+
       return {
         status: "error",
 
         data: null,
+
+        departmentAdoptionDetail: null,
+
+        departmentAdoptionAccessMode: "disabled",
 
         departmentLicenseDetail: null,
 
@@ -479,12 +734,18 @@ export function useDashboardData(
 
   if (
     !overviewQuery.isSuccess ||
+
     !overviewQuery.data
   ) {
+
     return {
       status: "loading",
 
       data: null,
+
+      departmentAdoptionDetail: null,
+
+      departmentAdoptionAccessMode: "disabled",
 
       departmentLicenseDetail: null,
 
@@ -497,74 +758,132 @@ export function useDashboardData(
   }
 
   /* =======================================
-     Resolve Detailed Department Inventory
+     Resolve Restricted Adoption
 
-     Never expose detailed inventory when:
+     Revalidate the local preview session
+     before exposing restricted records.
 
-     - Administrator access is disabled.
-     - Preview mode is active.
-     - The detailed request has failed.
-     - Authorization revalidation is pending.
-     - The request has not completed.
-
-     Do not fall back to previously cached
-     restricted records.
+     Failed, disabled, fetching or paused
+     requests must not expose cached data.
      ======================================= */
 
-  const departmentLicenseDetail =
-    departmentLicenseDetailEnabled &&
-    departmentLicenseDetailQuery.isSuccess &&
-    !departmentLicenseDetailQuery.isError &&
-    !departmentLicenseDetailQuery.isFetching &&
-    departmentLicenseDetailQuery.fetchStatus === "idle" &&
-    departmentLicenseDetailQuery.data
-      ? departmentLicenseDetailQuery.data.data
+  const currentAdoptionAccessValid =
+
+    departmentAdoptionAccessMode === "admin"
+
+      ? productionAdoptionEnabled
+
+      : departmentAdoptionAccessMode === "local-preview"
+
+        ? (
+            previewAdoptionEnabled &&
+
+            isDepartmentAdoptionPreviewEnabled() &&
+
+            hasActivePreviewSession(
+              access.cacheScope ?? "",
+            )
+          )
+
+        : false;
+
+  const departmentAdoptionDetail =
+
+    currentAdoptionAccessValid &&
+
+    departmentAdoptionDetailEnabled &&
+
+    departmentAdoptionDetailQuery.isSuccess &&
+
+    !departmentAdoptionDetailQuery.isError &&
+
+    !departmentAdoptionDetailQuery.isFetching &&
+
+    departmentAdoptionDetailQuery.fetchStatus === "idle" &&
+
+    departmentAdoptionDetailQuery.data
+
+      ? departmentAdoptionDetailQuery.data.data
+
       : null;
 
   /* =======================================
-     Map Validated API Responses
+     Resolve Detailed Department Inventory
+     ======================================= */
 
-     Standard dashboard mapping continues
-     to use protected department inventory.
+  const departmentLicenseDetail =
 
-     Detailed administrator records are
-     returned separately.
+    departmentLicenseDetailEnabled &&
 
-     Unavailable or disabled responses
-     remain null. No mock data fallback.
+    departmentLicenseDetailQuery.isSuccess &&
+
+    !departmentLicenseDetailQuery.isError &&
+
+    !departmentLicenseDetailQuery.isFetching &&
+
+    departmentLicenseDetailQuery.fetchStatus === "idle" &&
+
+    departmentLicenseDetailQuery.data
+
+      ? departmentLicenseDetailQuery.data.data
+
+      : null;
+
+  /* =======================================
+     Map Validated Standard API Responses
+
+     Restricted adoption remains separate
+     from the standard analytics model.
      ======================================= */
 
   const data = mapDashboardAnalytics({
-    overview: overviewQuery.data.data,
+
+    overview:
+      overviewQuery.data.data,
 
     trends:
       secondaryEnabled &&
+
       trendsQuery.isSuccess
+
         ? trendsQuery.data.data
+
         : null,
 
     departments:
       secondaryEnabled &&
+
       departmentsQuery.isSuccess
+
         ? departmentsQuery.data.data
+
         : null,
 
     departmentLicenses:
       secondaryEnabled &&
+
       departmentLicensesQuery.isSuccess
+
         ? departmentLicensesQuery.data.data
+
         : null,
 
     costs:
       costsEnabled &&
+
       costsQuery.isSuccess
+
         ? costsQuery.data.data
+
         : null,
 
     recommendations:
       recommendationsEnabled &&
+
       recommendationsQuery.isSuccess
+
         ? recommendationsQuery.data.data
+
         : null,
   });
 
@@ -576,6 +895,15 @@ export function useDashboardData(
     status: "success",
 
     data,
+
+    departmentAdoptionDetail,
+
+    departmentAdoptionAccessMode:
+      currentAdoptionAccessValid
+
+        ? departmentAdoptionAccessMode
+
+        : "disabled",
 
     departmentLicenseDetail,
 
@@ -590,26 +918,32 @@ export function useDashboardData(
 /* =========================================
    Security and Privacy Notes
 
-   - Existing Reader inventory is preserved.
-   - Detailed inventory requires explicit
-     administrator access.
-   - Detailed inventory is disabled in
-     local preview mode.
-   - Restricted records remain separate
+   - Existing Reader analytics preserved.
+   - Production administrator access and
+     local preview access remain separate.
+   - Preview does not grant administrator
+     identity or production privileges.
+   - Explicit restricted preview activation.
+   - Matching active preview session required.
+   - Restricted adoption remains separate
      from the standard dashboard view model.
-   - Failed or disabled detailed requests
+   - Failed or disabled restricted requests
      return null.
-   - Detailed records are hidden during
-     request revalidation.
-   - No automatic mock data fallback.
-   - No automatic null-to-zero conversion.
-   - No employee-level data requests.
+   - Restricted records hidden during
+     fetching and paused revalidation.
+   - Independent request states.
+   - No mock data fallback.
+   - No null-to-zero conversion.
+   - No employee-level analytics.
+   - No additional Graph API credentials.
+   - No department prompt or application
+     activity release.
 
-   Authentication integration must supply
-   verified administrator role information,
-   isolated session scopes and cache cleanup
-   on logout or role changes.
+   Application session management must
+   trigger rendering, request cancellation
+   and cache cleanup on session expiration,
+   logout and role changes.
 
-   Backend authorization and privacy
-   approval remain authoritative.
+   Backend authentication, authorization
+   and privacy approval remain authoritative.
    ========================================= */

@@ -1,3 +1,4 @@
+
 import {
   LineChart,
   Line,
@@ -36,6 +37,10 @@ const fullDateFormatter =
     timeZone: "UTC",
   });
 
+/* =========================================
+   Formatting and Validation
+   ========================================= */
+
 function formatDate(
   value: string,
   includeYear = false,
@@ -64,10 +69,15 @@ function isValidPercentage(
   );
 }
 
+/* =========================================
+   Copilot Adoption Trend Chart
+   ========================================= */
+
 export default function CopilotAdoptionTrendChart({
   data,
   isLoading = false,
 }: CopilotAdoptionTrendChartProps) {
+
   const chartData = data.items.map((item) => ({
     date: item.date,
 
@@ -108,17 +118,33 @@ export default function CopilotAdoptionTrendChart({
   return (
     <section
       className="
-        flex min-h-[400px] w-full min-w-0
-        flex-col
+        relative flex min-h-[460px]
+        w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
         shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-teal-200
+        hover:shadow-[0_4px_24px_rgba(13,148,136,0.10)]
+        motion-reduce:transition-none
       "
     >
-      {/* Chart heading */}
+      {/* =================================
+          Standardized Chart Heading
+          ================================= */}
 
-      <div className="mb-3 shrink-0">
-        <h2 className="text-base font-bold text-[#0F172A]">
+      <div
+        className="
+          mb-3 min-h-[64px] shrink-0
+        "
+      >
+        <h2
+          className="
+            text-base font-bold
+            text-[#0F172A]
+          "
+        >
           Copilot Adoption Rate Trend
         </h2>
 
@@ -130,7 +156,10 @@ export default function CopilotAdoptionTrendChart({
         {canDisplayChart &&
           data.periodStart !== null &&
           data.periodEnd !== null && (
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="
+              mt-1 text-[10px]
+              text-slate-500
+            ">
               {formatDate(data.periodStart, true)}
               {" – "}
               {formatDate(data.periodEnd, true)}
@@ -138,7 +167,9 @@ export default function CopilotAdoptionTrendChart({
           )}
       </div>
 
-      {/* Fixed-height historical adoption chart */}
+      {/* =================================
+          Standardized Plotting Area
+          ================================= */}
 
       <div
         className="
@@ -164,11 +195,17 @@ export default function CopilotAdoptionTrendChart({
               justify-center px-4 text-center
             "
           >
-            <p className="text-sm font-medium text-slate-600">
+            <p className="
+              text-sm font-medium
+              text-slate-600
+            ">
               No adoption trend available
             </p>
 
-            <p className="mt-2 max-w-xs text-xs text-slate-500">
+            <p className="
+              mt-2 max-w-xs text-xs
+              leading-relaxed text-slate-500
+            ">
               {data.unavailableReason ??
                 "Historical adoption percentages are unavailable or privacy-suppressed."}
             </p>
@@ -188,11 +225,15 @@ export default function CopilotAdoptionTrendChart({
                 bottom: 10,
               }}
             >
+              {/* Standardized Grid */}
+
               <CartesianGrid
                 stroke="#E2E8F0"
                 strokeDasharray="4 4"
                 vertical={false}
               />
+
+              {/* Reporting Date Labels */}
 
               <XAxis
                 dataKey="date"
@@ -212,6 +253,8 @@ export default function CopilotAdoptionTrendChart({
                 }
               />
 
+              {/* Adoption Percentage Axis */}
+
               <YAxis
                 domain={[0, 100]}
                 ticks={[0, 20, 40, 60, 80, 100]}
@@ -219,7 +262,7 @@ export default function CopilotAdoptionTrendChart({
                 axisLine={false}
                 tickLine={false}
                 tickMargin={8}
-                width={52}
+                width={60}
                 tick={{
                   fontSize: 11,
                   fill: "#475569",
@@ -228,6 +271,8 @@ export default function CopilotAdoptionTrendChart({
                   `${value}%`
                 }
               />
+
+              {/* Interactive Tooltip */}
 
               <Tooltip
                 filterNull={false}
@@ -250,6 +295,8 @@ export default function CopilotAdoptionTrendChart({
                   "Adoption rate",
                 ]}
               />
+
+              {/* Historical Adoption Trend */}
 
               <Line
                 type="linear"
@@ -277,53 +324,56 @@ export default function CopilotAdoptionTrendChart({
         )}
       </div>
 
-      {/* Improved reporting footer */}
+      {/* =================================
+          Bottom-Aligned Reporting Metadata
+          ================================= */}
 
       {canDisplayChart && (
-        <div
-          className="
-            mt-auto shrink-0 space-y-1
-            border-t border-slate-100
-            pt-3 text-[11px] leading-relaxed
-            text-slate-500
-          "
-        >
-          {data.reportRefreshDate !== null && (
-            <p>
-              <span className="font-medium text-slate-600">
-                Report refreshed:
-              </span>{" "}
-              {formatDate(
-                data.reportRefreshDate,
-                true,
-              )}
-            </p>
-          )}
+        <div className="mt-auto pt-4">
+          <div
+            className="
+              min-h-[80px] shrink-0
+              space-y-1
+              border-t border-slate-100
+              pt-3 text-[10px]
+              leading-relaxed text-slate-500
+            "
+          >
+            {data.reportRefreshDate !== null && (
+              <p>
+                Report refreshed:{" "}
+                {formatDate(
+                  data.reportRefreshDate,
+                  true,
+                )}
+              </p>
+            )}
 
-          <p>
-            Adoption is measured across enabled
-            Copilot users, not the entire workforce.
-          </p>
+            {coveragePercentage !== null && (
+              <p>
+                Data coverage:{" "}
+                {availableObservations} of{" "}
+                {totalObservations} days
+                {" ("}
+                {coveragePercentage}
+                {"%)."}
+              </p>
+            )}
 
-          {coveragePercentage !== null && (
             <p>
-              <span className="font-medium text-slate-600">
-                Data coverage:
-              </span>{" "}
-              {availableObservations} of{" "}
-              {totalObservations} days
-              {" ("}
-              {coveragePercentage}
-              {"%)."}
+              Adoption is measured across enabled
+              Copilot users, not the entire workforce.
             </p>
-          )}
 
-          {unavailableObservations > 0 && (
-            <p>
-              Gaps represent missing or
-              privacy-suppressed data.
-            </p>
-          )}
+            {unavailableObservations > 0 && (
+              <p>
+                {unavailableObservations}{" "}
+                unavailable observations.
+                Gaps represent missing or
+                privacy-suppressed data.
+              </p>
+            )}
+          </div>
         </div>
       )}
     </section>
@@ -331,14 +381,21 @@ export default function CopilotAdoptionTrendChart({
 }
 
 /* =========================================
-   Data Integrity Notes
+   Data Integrity and Design Notes
 
+   - Minimum card height: 460px.
+   - Fixed plotting height: 240px.
+   - Standardized header height: 64px.
+   - Standardized Y-axis width: 60px.
+   - Bottom-aligned reporting metadata.
+   - Subtle teal hover glow.
+   - Smooth 300ms hover transitions.
+   - Reduced-motion transition support.
    - Uses backend-calculated adoption rates.
    - Data coverage is calculated dynamically.
    - No mock or fabricated data.
    - Missing observations remain null.
    - No interpolation of suppressed values.
    - Confirmed zero values remain valid.
-   - Fixed plotting height prevents shrinking.
-   - Backend privacy controls remain authoritative.
+   - Backend privacy controls unchanged.
    ========================================= */

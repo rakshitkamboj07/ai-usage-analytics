@@ -1,3 +1,12 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+
+import type { CSSProperties } from "react";
+
 
 import {
   ChartColumn,
@@ -25,6 +34,18 @@ import CopilotPromptVolumeTrendChart from
 import CopilotUserEngagementChart from
   "../../components/charts/CopilotUserEngagementChart";
 
+import CopilotApplicationUsageChart from
+  "../../components/charts/CopilotApplicationUsageChart";
+
+import DepartmentLicenseChart from
+  "../../components/charts/DepartmentLicenseChart";
+
+import CopilotEngagementIntensityTrendChart from
+  "../../components/charts/CopilotEngagementIntensityTrendChart";
+
+import CopilotActivityHeatmap from
+  "../../components/charts/CopilotActivityHeatmap";
+
 import {
   useDashboardData,
 } from "../../features/dashboard/useDashboardData";
@@ -40,11 +61,15 @@ import type {
 import {
   mapHistoricalTrendChart,
   mapPromptVolumeTrend,
+  mapEngagementIntensityTrend,
 } from "../../features/dashboard/dashboard.trend.mapper";
 
 import {
   mapCopilotAdoptionTrend,
   mapEngagementChart,
+  mapApplicationUsageChart,
+  mapPositiveDepartmentLicenseChart,
+  mapDepartmentLicenseDetailChart,
 } from "../../features/dashboard/dashboard.charts.mapper";
 
 /* =========================================
@@ -377,104 +402,478 @@ function mapCopilotKpis(
    Reusable Copilot KPI Card
    ========================================= */
 
+
 function CopilotMetricCard({
   metric,
+  index,
 }: {
   readonly metric: CopilotKpiCard;
+  readonly index: number;
 }) {
-
   const Icon = metric.icon;
 
-  const unavailable =
-    metric.value === null;
+  const [animatedValue, setAnimatedValue] =
+    useState<number | null>(metric.value);
+
+  const cardRef = useRef<HTMLElement>(null);
+
+  const dialogRef =
+    useRef<HTMLDialogElement>(null);
+
+  const buttonRef =
+    useRef<HTMLButtonElement>(null);
+
+  const detailsId = useId();
+
+  const unavailable = metric.value === null;
+
+  /* =========================================
+     KPI Count-up Animation
+     ========================================= */
+
+  useEffect(() => {
+    const target = metric.value;
+
+    if (
+      target === null ||
+      !Number.isFinite(target) ||
+      target < 0
+    ) {
+      setAnimatedValue(null);
+      return;
+    }
+
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    );
+
+    if (reducedMotion.matches) {
+      setAnimatedValue(target);
+      return;
+    }
+
+    let frame = 0;
+    let startedAt: number | null = null;
+
+    const duration = 850;
+
+    function animate(timestamp: number) {
+      if (startedAt === null) {
+        startedAt = timestamp;
+      }
+
+      const progress = Math.min(
+        (timestamp - startedAt) / duration,
+        1,
+      );
+
+      const eased =
+        1 - Math.pow(1 - progress, 3);
+
+      setAnimatedValue(
+        progress === 1
+          ? target
+          : (target as number) * eased,
+      );
+
+      if (progress < 1) {
+        frame = requestAnimationFrame(animate);
+      }
+    }
+
+    function stopMotion() {
+      if (reducedMotion.matches) {
+        cancelAnimationFrame(frame);
+        setAnimatedValue(target);
+      }
+    }
+
+    frame = requestAnimationFrame(animate);
+
+    reducedMotion.addEventListener(
+      "change",
+      stopMotion,
+    );
+
+    return () => {
+      cancelAnimationFrame(frame);
+
+      reducedMotion.removeEventListener(
+        "change",
+        stopMotion,
+      );
+    };
+  }, [metric.value]);
+
+  /* =========================================
+     Card Entrance Animation
+     ========================================= */
+
+  useEffect(() => {
+    const element = cardRef.current;
+
+    if (
+      !element ||
+      typeof element.animate !== "function" ||
+      window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches
+    ) {
+      return;
+    }
+
+    const animation = element.animate(
+      [
+        {
+          opacity: 0,
+          transform: "translateY(8px)",
+        },
+        {
+          opacity: 1,
+          transform: "translateY(0)",
+        },
+      ],
+      {
+        duration: 400,
+        delay: index * 65,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "backwards",
+      },
+    );
+
+    return () => animation.cancel();
+  }, [index]);
+
+  /* =========================================
+     Metric Information
+     ========================================= */
+
+  const metricDetails: Record<string, string> = {
+    "copilot-licenses":
+      "Total enabled paid Copilot license seats in the latest inventory snapshot.",
+
+    "assigned-licenses":
+      "Paid Copilot license seats currently assigned in the latest inventory snapshot.",
+
+    "active-copilot-users":
+      "Reported active Copilot users during the 90-day reporting period. This population may differ from current license assignments.",
+
+    "copilot-adoption":
+      "Percentage of reported Copilot users who were active during the reporting period. This is not calculated using current assigned licenses.",
+
+    "total-prompts":
+      "Total reported Copilot prompts during the supported 90-day reporting period.",
+
+    "prompts-per-active-user":
+      "Aggregate reported prompts divided by active Copilot users. This is not an individual productivity measure.",
+  };
+
+  function openDetails() {
+    const dialog = dialogRef.current;
+
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function closeDetails() {
+    dialogRef.current?.close();
+  }
+
+  /* =========================================
+     Compact KPI Card
+     ========================================= */
 
   return (
     <article
+      ref={cardRef}
       className="
-        flex min-h-[154px] min-w-0
-        flex-col rounded-xl
-        border border-slate-200
-        bg-white p-4 shadow-sm
-        transition-shadow hover:shadow-md
+        group relative min-w-0
+        rounded-lg border border-slate-200
+        bg-white shadow-sm
+        transition-[transform,box-shadow,border-color]
+        duration-300 ease-out
+        hover:-translate-y-0.5
+        hover:border-[var(--kpi-accent)]
+        hover:shadow-[0_4px_20px_var(--kpi-glow)]
+        focus-within:border-[var(--kpi-accent)]
+        focus-within:shadow-[0_4px_20px_var(--kpi-glow)]
+        motion-reduce:transform-none
+        motion-reduce:transition-none
       "
+      style={{
+        "--kpi-accent": metric.iconColor,
+        "--kpi-glow": `${metric.iconColor}26`,
+      } as CSSProperties}
     >
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls={detailsId}
+        aria-label={
+          `${metric.title}: ${formatMetric(
+            metric.value,
+            metric.format,
+          )}. View metric details.`
+        }
+        onClick={openDetails}
+        className="
+          flex min-h-[74px] w-full
+          cursor-pointer items-center
+          gap-3 rounded-lg
+          px-3 py-2 text-left
+          outline-none
+          transition-transform duration-150
+          active:scale-[0.98]
+          focus-visible:ring-2
+          focus-visible:ring-[var(--kpi-accent)]
+          focus-visible:ring-offset-2
+          motion-reduce:transform-none
+          motion-reduce:transition-none
+        "
+      >
+        {/* Left Icon */}
 
-      <div className="
-        flex items-start
-        justify-between gap-3
-      ">
-
-        <h2 className="
-          text-xs font-semibold
-          leading-relaxed text-slate-600
-          sm:text-sm
-        ">
-          {metric.title}
-        </h2>
-
-        <div
+        <span
           className="
-            flex h-10 w-10 shrink-0
+            flex h-9 w-9 shrink-0
             items-center justify-center
             rounded-lg
+            transition-transform duration-300
+            group-hover:scale-110
+            motion-reduce:transform-none
+            motion-reduce:transition-none
           "
           style={{
-            backgroundColor:
-              metric.iconBackground,
-
-            color:
-              metric.iconColor,
+            backgroundColor: metric.iconBackground,
+            color: metric.iconColor,
           }}
         >
-
           <Icon
-            size={20}
+            size={19}
             aria-hidden="true"
           />
+        </span>
+
+        {/* Compact KPI Content */}
+
+        <span className="flex min-w-0 flex-1 flex-col">
+
+          <span
+            aria-hidden="true"
+            className="
+              text-xl font-bold leading-6
+              tracking-tight tabular-nums
+              text-slate-900
+            "
+          >
+            {formatMetric(
+              animatedValue,
+              metric.format,
+            )}
+          </span>
+
+          <span className="
+            text-xs font-semibold
+            leading-4 text-slate-800
+          ">
+            {metric.title}
+          </span>
+
+          <span className="
+            text-[10px] leading-[14px]
+            text-slate-500
+          ">
+            {unavailable
+              ? "Data unavailable"
+              : metric.description}
+          </span>
+
+        </span>
+
+        {/* Details Indicator */}
+
+        <span
+          aria-hidden="true"
+          className="
+            shrink-0 text-lg
+            opacity-60
+            transition-opacity
+            group-hover:opacity-100
+            group-focus-within:opacity-100
+          "
+          style={{ color: metric.iconColor }}
+        >
+          &#8250;
+        </span>
+
+      </button>
+
+      {/* Accessible Metric Details Popup */}
+
+      <dialog
+        ref={dialogRef}
+        id={detailsId}
+        aria-labelledby={`${detailsId}-title`}
+        aria-describedby={`${detailsId}-description`}
+        onClose={() => buttonRef.current?.focus()}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            closeDetails();
+          }
+        }}
+        className="
+          fixed inset-0 m-auto
+          max-h-[85vh]
+          w-[calc(100%-2rem)] max-w-md
+          overflow-y-auto
+          rounded-2xl border border-slate-200
+          bg-white p-0 text-slate-900
+          shadow-2xl
+          backdrop:bg-slate-900/40
+          backdrop:backdrop-blur-[2px]
+        "
+      >
+        <div className="p-5">
+
+          <div className="
+            flex items-start
+            justify-between gap-4
+          ">
+
+            <div className="flex items-center gap-3">
+
+              <span
+                className="
+                  flex h-11 w-11 shrink-0
+                  items-center justify-center
+                  rounded-xl
+                "
+                style={{
+                  backgroundColor: metric.iconBackground,
+                  color: metric.iconColor,
+                }}
+              >
+                <Icon size={23} aria-hidden="true" />
+              </span>
+
+              <h2
+                id={`${detailsId}-title`}
+                className="text-base font-bold"
+              >
+                {metric.title}
+              </h2>
+
+            </div>
+
+            <button
+              type="button"
+              onClick={closeDetails}
+              aria-label="Close metric details"
+              className="
+                flex h-8 w-8 shrink-0
+                cursor-pointer items-center
+                justify-center rounded-lg
+                text-xl text-slate-500
+                hover:bg-slate-100
+                focus-visible:ring-2
+                focus-visible:ring-blue-500
+              "
+            >
+              &times;
+            </button>
+
+          </div>
+
+          <div
+            className="mt-5 rounded-xl p-4"
+            style={{
+              backgroundColor: metric.iconBackground,
+            }}
+          >
+            <p
+              className="
+                text-3xl font-bold
+                tabular-nums text-slate-900
+              "
+            >
+              {formatMetric(
+                metric.value,
+                metric.format,
+              )}
+            </p>
+
+            <p className="mt-1 text-xs text-slate-700">
+              {metric.description}
+            </p>
+          </div>
+
+          <div className="mt-5">
+
+            <h3 className="
+              text-xs font-semibold
+              uppercase tracking-wide
+              text-slate-500
+            ">
+              Metric information
+            </h3>
+
+            <p
+              id={`${detailsId}-description`}
+              className="
+                mt-2 text-sm leading-relaxed
+                text-slate-700
+              "
+            >
+              {metricDetails[metric.id] ??
+                metric.description}
+            </p>
+
+          </div>
+
+          {unavailable && metric.unavailableReason && (
+            <div className="
+              mt-4 rounded-lg border
+              border-amber-200 bg-amber-50
+              p-3 text-xs leading-relaxed
+              text-amber-800
+            ">
+              {metric.unavailableReason}
+            </div>
+          )}
+
+          <div className="
+            mt-5 flex justify-end
+            border-t border-slate-100 pt-4
+          ">
+            <button
+              type="button"
+              onClick={closeDetails}
+              className="
+                cursor-pointer rounded-lg
+                bg-slate-900 px-4 py-2
+                text-xs font-semibold text-white
+                hover:bg-slate-700
+                focus-visible:ring-2
+                focus-visible:ring-blue-500
+                focus-visible:ring-offset-2
+              "
+            >
+              Close
+            </button>
+          </div>
 
         </div>
-
-      </div>
-
-      <div className="
-        mt-3 text-2xl font-bold
-        tracking-tight text-slate-900
-        tabular-nums sm:text-3xl
-      ">
-
-        {formatMetric(
-          metric.value,
-          metric.format,
-        )}
-
-      </div>
-
-      <p className="
-        mt-2 text-[11px]
-        leading-relaxed text-slate-500
-      ">
-        {metric.description}
-      </p>
-
-      {unavailable &&
-        metric.unavailableReason && (
-
-          <p className="
-            mt-2 text-[11px]
-            leading-relaxed text-amber-700
-          ">
-            {metric.unavailableReason}
-          </p>
-
-        )}
+      </dialog>
 
     </article>
   );
 }
-
 /* =========================================
    KPI Loading State
    ========================================= */
+
 
 function CopilotKpiLoading() {
   return (
@@ -487,59 +886,55 @@ function CopilotKpiLoading() {
         @min-[1450px]:grid-cols-6
       "
     >
-
       {Array.from(
         { length: 6 },
         (_, index) => (
-
           <div
             key={index}
             className="
-              min-h-[154px] animate-pulse
-              rounded-xl border
-              border-slate-200 bg-white p-4
+              flex min-h-[76px]
+              animate-pulse items-center
+              gap-3 rounded-lg border
+              border-slate-200 bg-white
+              px-3 py-2 shadow-sm
+              motion-reduce:animate-none
             "
           >
+            <div className="
+              h-9 w-9 shrink-0
+              rounded-lg bg-slate-100
+            "/>
 
             <div className="
-              flex items-center
-              justify-between gap-3
+              min-w-0 flex-1 space-y-1.5
             ">
-
               <div className="
-                h-3 w-24 rounded
+                h-5 w-16 rounded
                 bg-slate-200
               "/>
 
               <div className="
-                h-10 w-10 rounded-lg
-                bg-slate-100
+                h-3 w-28 max-w-full
+                rounded bg-slate-200
               "/>
 
+              <div className="
+                h-2.5 w-32 max-w-full
+                rounded bg-slate-100
+              "/>
             </div>
 
-            <div className="
-              mt-4 h-8 w-20 rounded
-              bg-slate-200
-            "/>
-
-            <div className="
-              mt-3 h-3 w-28 rounded
-              bg-slate-100
-            "/>
-
           </div>
-
         ),
       )}
 
       <span className="sr-only">
         Loading Copilot usage analytics.
       </span>
-
     </div>
   );
 }
+
 
 /* =========================================
    Historical Chart Loading State
@@ -631,7 +1026,11 @@ export default function CopilotPaid({
 }: CopilotPaidProps) {
 
   const dashboard =
-    useDashboardData(access);
+    useDashboardData({
+      ...access,
+      canViewDepartmentAdoptionDetail: false,
+      allowDepartmentAdoptionPreview: false,
+    });
 
   const data =
     dashboard.status === "success"
@@ -749,6 +1148,95 @@ export default function CopilotPaid({
 
   const engagementReport =
     mapEngagementChart(data);
+
+  /* =======================================
+     Chart 5 - Copilot Usage by Application
+
+     Uses observed application activity
+     from the validated D90 overview.
+
+     Application populations may overlap.
+     Existing privacy thresholds remain
+     enforced by the shared mapper.
+     ======================================= */
+
+  const applicationUsage =
+    mapApplicationUsageChart(data);
+
+  /* =======================================
+     Chart 7 - Copilot Engagement Intensity
+
+     Uses backend-calculated historical
+     prompts per active Copilot user.
+     ======================================= */
+
+  const engagementIntensityTrend =
+    mapEngagementIntensityTrend(
+      historicalData,
+    );
+
+  /* =======================================
+     Chart 6 - Department Copilot Licenses
+
+     Uses released license inventory.
+     Does not represent active usage.
+     ======================================= */
+
+  const departmentLicenseStatus =
+    dashboard.sections.departmentLicenses.status;
+
+  const departmentLicenseDetailStatus =
+    dashboard.sections.departmentLicenseDetail.status;
+
+  const protectedDepartmentInventory =
+    mapPositiveDepartmentLicenseChart(
+      departmentLicenseStatus === "success"
+        ? data
+        : null,
+    );
+
+  const detailedDepartmentInventory =
+    mapDepartmentLicenseDetailChart(
+      data,
+      departmentLicenseDetailStatus === "success"
+        ? dashboard.departmentLicenseDetail
+        : null,
+    );
+
+  const useDetailedDepartmentInventory =
+    access?.enabled === true &&
+    access?.isAdmin === true &&
+    access?.canViewDepartmentLicenseDetail === true &&
+    departmentLicenseDetailStatus === "success" &&
+    detailedDepartmentInventory.unavailableReason === null;
+
+  const departmentLicenseInventory =
+    useDetailedDepartmentInventory
+      ? detailedDepartmentInventory
+      : protectedDepartmentInventory;
+
+  const paidDepartmentItems =
+    departmentLicenseInventory.items.filter(
+      (item) =>
+        item.paidCopilotAssigned !== null &&
+        item.paidCopilotAssigned > 0,
+    );
+
+  const departmentLicenseLoading =
+    departmentLicenseStatus === "loading" ||
+    (
+      access?.isAdmin === true &&
+      access?.canViewDepartmentLicenseDetail === true &&
+      departmentLicenseDetailStatus === "loading"
+    );
+
+  const departmentLicenseUnavailableReason =
+    departmentLicenseInventory.unavailableReason ??
+    (
+      paidDepartmentItems.length === 0
+        ? "No released positive Copilot department assignments are available."
+        : null
+    );
 
   return (
     <section className="
@@ -1004,11 +1492,12 @@ export default function CopilotPaid({
             @min-[1450px]:grid-cols-6
           ">
 
-            {kpis.map((metric) => (
+            {kpis.map((metric, index) => (
 
               <CopilotMetricCard
                 key={metric.id}
                 metric={metric}
+                index={index}
               />
 
             ))}
@@ -1040,6 +1529,7 @@ export default function CopilotPaid({
 
           </div>
 
+          
           {/* =================================
               Live Copilot Usage Analytics
               ================================= */}
@@ -1047,7 +1537,6 @@ export default function CopilotPaid({
           <div className="space-y-4">
 
             <div>
-
               <h2 className="
                 text-base font-bold
                 text-slate-900 sm:text-lg
@@ -1062,159 +1551,11 @@ export default function CopilotPaid({
                 Historical activity and
                 aggregate adoption insights.
               </p>
-
             </div>
 
-            {/* =================================
-                Historical Loading State
-                ================================= */}
-
-            {trendsStatus === "loading" && (
-
-              <>
-
-                <CopilotTrendLoading />
-
-                <CopilotAdoptionTrendChart
-                  data={adoptionTrend}
-                  isLoading={true}
-                />
-
-                <CopilotPromptVolumeTrendChart
-                  data={promptVolumeTrend}
-                  isLoading={true}
-                />
-
-              </>
-
-            )}
-
-            {/* =================================
-                Chart 1 - Active Users Trend
-                ================================= */}
-
-            {canDisplayHistoricalTrend && (
-
-              <div className="w-full min-w-0">
-
-                <UsageTrendChart
-                  mode="historical"
-
-                  data={historicalTrend.items}
-
-                  reportRefreshDate={
-                    historicalTrend.reportRefreshDate
-                  }
-
-                  periodStart={
-                    historicalTrend.periodStart
-                  }
-
-                  periodEnd={
-                    historicalTrend.periodEnd
-                  }
-
-                  unavailableReason={
-                    historicalTrend.unavailableReason
-                  }
-                />
-
-              </div>
-
-            )}
-
-            {/* Chart 1 Unavailable State */}
-
-            {trendsStatus === "success" &&
-              !canDisplayHistoricalTrend && (
-
-                <ChartUnavailable
-                  title="Active users trend unavailable"
-
-                  reason={
-                    historicalTrend.unavailableReason ??
-                    "No verified historical active-user observations are available."
-                  }
-                />
-
-              )}
-
-            {/* =================================
-                Chart 2 - Copilot Adoption Trend
-                ================================= */}
-
-            {canDisplayAdoptionTrend && (
-
-              <div className="w-full min-w-0">
-
-                <CopilotAdoptionTrendChart
-                  data={adoptionTrend}
-                  isLoading={false}
-                />
-
-              </div>
-
-            )}
-
-            {/* Chart 2 Unavailable State */}
-
-            {trendsStatus === "success" &&
-              !canDisplayAdoptionTrend && (
-
-                <ChartUnavailable
-                  title="Copilot adoption trend unavailable"
-
-                  reason={
-                    adoptionTrend.unavailableReason ??
-                    "No verified historical adoption percentages are available."
-                  }
-                />
-
-              )}
-
-            {/* =================================
-                Chart 3 - Copilot Prompt Volume
-                ================================= */}
-
-            {canDisplayPromptVolumeTrend && (
-
-              <div className="w-full min-w-0">
-
-                <CopilotPromptVolumeTrendChart
-                  data={promptVolumeTrend}
-                  isLoading={false}
-                />
-
-              </div>
-
-            )}
-
-            {/* Chart 3 Unavailable State */}
-
-            {trendsStatus === "success" &&
-              !canDisplayPromptVolumeTrend && (
-
-                <ChartUnavailable
-                  title="Copilot prompt volume unavailable"
-
-                  reason={
-                    promptVolumeTrend.unavailableReason ??
-                    "No verified historical prompt observations are available."
-                  }
-                />
-
-              )}
-
-            {/* =================================
-                Shared Historical Request Error
-
-                Summary KPI cards and engagement
-                remain available if the historical
-                request fails.
-                ================================= */}
+            {/* Shared Historical Request Error */}
 
             {trendsStatus === "error" && (
-
               <div
                 role="alert"
                 className="
@@ -1225,7 +1566,6 @@ export default function CopilotPaid({
                   text-amber-800
                 "
               >
-
                 <AlertCircle
                   size={18}
                   className="shrink-0"
@@ -1233,10 +1573,7 @@ export default function CopilotPaid({
                 />
 
                 <div>
-
-                  <h3 className="
-                    text-sm font-semibold
-                  ">
+                  <h3 className="text-sm font-semibold">
                     Historical usage unavailable
                   </h3>
 
@@ -1248,36 +1585,182 @@ export default function CopilotPaid({
                     Available summary metrics
                     remain visible.
                   </p>
-
                 </div>
-
               </div>
-
             )}
 
             {/* =================================
-                Chart 4 - Copilot User Engagement
-
-                Independent of historical request.
-                Uses the validated D90 population.
+                Responsive Analytics Grid
                 ================================= */}
 
-            <div className="w-full min-w-0">
+            <div className="
+              grid grid-cols-1
+              items-stretch gap-4
+              @min-[950px]:grid-cols-2
+            ">
 
-              <CopilotUserEngagementChart
-                    report={engagementReport.report}
-                    unavailableReason={engagementReport.unavailableReason}
-                    isLoading={false}
-              />
+              {/* Chart 1 - Active Users Trend */}
+
+              {trendsStatus === "loading" ? (
+                <div className="w-full min-w-0">
+                  <CopilotTrendLoading />
+                </div>
+              ) : canDisplayHistoricalTrend ? (
+                <div className="w-full min-w-0">
+                  <UsageTrendChart
+                    mode="historical"
+                    data={historicalTrend.items}
+                    reportRefreshDate={
+                      historicalTrend.reportRefreshDate
+                    }
+                    periodStart={
+                      historicalTrend.periodStart
+                    }
+                    periodEnd={
+                      historicalTrend.periodEnd
+                    }
+                    unavailableReason={
+                      historicalTrend.unavailableReason
+                    }
+                  />
+                </div>
+              ) : trendsStatus === "success" ? (
+                <ChartUnavailable
+                  title="Active users trend unavailable"
+                  reason={
+                    historicalTrend.unavailableReason ??
+                    "No verified historical active-user observations are available."
+                  }
+                />
+              ) : null}
+
+              {/* Chart 2 - Copilot Adoption Trend */}
+
+              {trendsStatus === "loading" ||
+              canDisplayAdoptionTrend ? (
+                <div className="w-full min-w-0">
+                  <CopilotAdoptionTrendChart
+                    data={adoptionTrend}
+                    isLoading={
+                      trendsStatus === "loading"
+                    }
+                  />
+                </div>
+              ) : trendsStatus === "success" ? (
+                <ChartUnavailable
+                  title="Copilot adoption trend unavailable"
+                  reason={
+                    adoptionTrend.unavailableReason ??
+                    "No verified historical adoption percentages are available."
+                  }
+                />
+              ) : null}
+
+              {/* Chart 3 - Prompt Volume Trend */}
+
+              {trendsStatus === "loading" ||
+              canDisplayPromptVolumeTrend ? (
+                <div className="w-full min-w-0">
+                  <CopilotPromptVolumeTrendChart
+                    data={promptVolumeTrend}
+                    isLoading={
+                      trendsStatus === "loading"
+                    }
+                  />
+                </div>
+              ) : trendsStatus === "success" ? (
+                <ChartUnavailable
+                  title="Copilot prompt volume unavailable"
+                  reason={
+                    promptVolumeTrend.unavailableReason ??
+                    "No verified historical prompt observations are available."
+                  }
+                />
+              ) : null}
+
+              {/* Chart 7 - Engagement Intensity */}
+
+              <div className="w-full min-w-0">
+                <CopilotEngagementIntensityTrendChart
+                  data={engagementIntensityTrend}
+                  isLoading={
+                    trendsStatus === "loading"
+                  }
+                />
+              </div>
+
+              {/* Chart 4 - User Engagement */}
+
+              <div className="w-full min-w-0">
+                <CopilotUserEngagementChart
+                  report={engagementReport.report}
+                  unavailableReason={
+                    engagementReport.unavailableReason
+                  }
+                  isLoading={false}
+                />
+              </div>
+
+              {/* Chart 5 - Application Usage */}
+
+              <div className="w-full min-w-0">
+                <CopilotApplicationUsageChart
+                  data={[...applicationUsage.items]}
+                  reportRefreshDate={
+                    applicationUsage.reportRefreshDate
+                  }
+                  unavailableReason={
+                    applicationUsage.unavailableReason
+                  }
+                  isIllustrative={false}
+                  isLoading={false}
+                />
+              </div>
+
+              {/* Chart 6 - Department License Allocation */}
+
+              <div className="
+                w-full min-w-0
+                @min-[950px]:col-span-2
+              ">
+                <DepartmentLicenseChart
+                  inventoryMode={true}
+                  productMode="paid_copilot"
+                  data={paidDepartmentItems}
+                  snapshotDate={
+                    departmentLicenseInventory.snapshotDate
+                  }
+                  detailedInventory={
+                    useDetailedDepartmentInventory
+                  }
+                  isIllustrative={false}
+                  isLoading={departmentLicenseLoading}
+                  unavailableReason={
+                    departmentLicenseUnavailableReason ??
+                    undefined
+                  }
+                />
+              </div>
+
+              {/* Chart 8 - Copilot Activity Heatmap */}
+
+              <div className="
+                w-full min-w-0
+                @min-[950px]:col-span-2
+              ">
+                <CopilotActivityHeatmap
+                  data={promptVolumeTrend}
+                  isLoading={
+                    trendsStatus === "loading"
+                  }
+                />
+              </div>
 
             </div>
 
-            {/* =================================
-                Additional verified charts
-                will be integrated here.
-                ================================= */}
-
           </div>
+
+
 
           {/* =================================
               Source Limitations
@@ -1353,8 +1836,6 @@ export default function CopilotPaid({
      population, not current license counts.
 
    - Existing privacy thresholds remain intact.
-
-   - No additional network requests.
 
    - No changes to backend privacy controls.
 

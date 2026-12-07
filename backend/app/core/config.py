@@ -132,6 +132,34 @@ class Settings(BaseSettings):
     PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED: bool = False
 
     # =========================================
+    # Department Adoption Controls
+    # =========================================
+
+    # Separate approval for exact departmental
+    # reported-user and active-user aggregates.
+    #
+    # Covers derived adoption percentages.
+    #
+    # Does not authorize employee-level records,
+    # department prompt totals, application-level
+    # activity or unrestricted reader access.
+    #
+    # Minimum department population and residual
+    # population protections remain applicable.
+    #
+    # Exact counts require an approved retention
+    # policy and administrator-only release.
+    #
+    # These flags do not themselves implement
+    # persistence or endpoint authorization.
+
+    PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED: bool = False
+
+    PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED: bool = False
+
+    PRIVACY_DEPARTMENT_ADOPTION_RELEASE_APPROVED: bool = False
+
+    # =========================================
     # Synchronization Controls
     # =========================================
 
@@ -230,6 +258,54 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Department license release requires "
                     "live data, department license policy "
+                    "and persistence approvals."
+                )
+
+        return self
+
+    # =========================================
+    # Department Adoption Configuration Validation
+    # =========================================
+
+    @model_validator(mode="after")
+    def validate_department_adoption_configuration(
+        self,
+    ) -> "Settings":
+
+        if self.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED:
+
+            if not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED:
+                raise ValueError(
+                    "Department adoption policy requires "
+                    "general live data approval."
+                )
+
+        if self.PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Department adoption persistence requires "
+                    "live data and department adoption "
+                    "policy approvals."
+                )
+
+        if self.PRIVACY_DEPARTMENT_ADOPTION_RELEASE_APPROVED:
+
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED,
+                self.PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Department adoption release requires "
+                    "live data, department adoption policy "
                     "and persistence approvals."
                 )
 

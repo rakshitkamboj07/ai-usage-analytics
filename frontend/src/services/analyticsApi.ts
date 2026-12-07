@@ -1,3 +1,4 @@
+
 import { z } from "zod";
 
 import {
@@ -51,11 +52,8 @@ type AnalyticsSchemaRegistry = {
     z.ZodType<AnalyticsEndpointResponses[Endpoint]>;
 };
 
-const responseSchemas: AnalyticsSchemaRegistry = {
-  ...analyticsResponseSchemas,
-  "/dashboard/department-licenses/detail":
-    analyticsResponseSchemas["/dashboard/department-licenses"],
-};
+const responseSchemas: AnalyticsSchemaRegistry =
+  analyticsResponseSchemas;
 
 /* =========================================
    SECTION 02 - Request Options
@@ -203,12 +201,15 @@ async function getDashboardTrends(
 }
 
 /* =========================================
-   SECTION 08 - Department Usage
+   SECTION 08 - Protected Department Usage
 
    GET /api/v1/dashboard/departments
 
    Required role:
    Analytics.Reader or Analytics.Admin
+
+   Standard backend privacy suppression
+   remains enforced.
    ========================================= */
 
 async function getDepartmentBreakdown(
@@ -223,7 +224,45 @@ async function getDepartmentBreakdown(
 }
 
 /* =========================================
-   SECTION 09 - Protected Department Licenses
+   SECTION 09 - Detailed Department Adoption
+
+   GET /api/v1/dashboard/department-adoption/detail
+
+   Required role:
+   Analytics.Admin
+
+   Requires separate backend privacy
+   persistence and release approval.
+
+   Returns exact reported and active
+   Copilot user counts for eligible
+   department populations.
+
+   No employee-level records, prompt
+   counts or application metrics.
+
+   Restricted responses use their own
+   dedicated runtime validation schema.
+
+   The frontend query layer must prevent
+   requests from unauthorized sessions.
+
+   Backend authorization remains authoritative.
+   ========================================= */
+
+async function getDepartmentAdoptionDetail(
+  options: AnalyticsRequestOptions = {},
+): Promise<ApiResponse<DepartmentBreakdown>> {
+  return requestAnalytics(
+    "/dashboard/department-adoption/detail",
+    {
+      signal: options.signal,
+    },
+  );
+}
+
+/* =========================================
+   SECTION 10 - Protected Department Licenses
 
    GET /api/v1/dashboard/department-licenses
 
@@ -248,7 +287,7 @@ async function getDepartmentLicenseBreakdown(
 }
 
 /* =========================================
-   SECTION 10 - Detailed Department Licenses
+   SECTION 11 - Detailed Department Licenses
 
    GET /api/v1/dashboard/department-licenses/detail
 
@@ -261,6 +300,9 @@ async function getDepartmentLicenseBreakdown(
    license assignment counts, including
    smaller department populations.
 
+   Uses its dedicated detailed inventory
+   response schema.
+
    The frontend must not request this endpoint
    for Readers or unauthenticated sessions.
 
@@ -272,32 +314,16 @@ async function getDepartmentLicenseDetail(
 ): Promise<
   ApiResponse<DepartmentLicenseBreakdown>
 > {
-  const response = await apiClient.get(
+  return requestAnalytics(
     "/dashboard/department-licenses/detail",
     {
       signal: options.signal,
     },
   );
-
-  const validation = responseSchemas[
-    "/dashboard/department-licenses"
-  ].safeParse(response.data);
-
-  if (!validation.success) {
-    throw invalidResponseError(
-      response.metadata.status,
-      response.metadata.requestId,
-    );
-  }
-
-  return {
-    data: validation.data as DepartmentLicenseBreakdown,
-    metadata: response.metadata,
-  };
 }
 
 /* =========================================
-   SECTION 11 - Usage Summary
+   SECTION 12 - Usage Summary
 
    GET /api/v1/usage/summary
 
@@ -338,7 +364,7 @@ async function getUsageSummary(
 }
 
 /* =========================================
-   SECTION 12 - Cost Overview
+   SECTION 13 - Cost Overview
 
    GET /api/v1/cost/overview
 
@@ -361,7 +387,7 @@ async function getCostOverview(
 }
 
 /* =========================================
-   SECTION 13 - Department Cost Analytics
+   SECTION 14 - Department Cost Analytics
 
    GET /api/v1/cost/departments
 
@@ -381,7 +407,7 @@ async function getDepartmentCostBreakdown(
 }
 
 /* =========================================
-   SECTION 14 - Recommendations
+   SECTION 15 - Recommendations
 
    GET /api/v1/recommendations
 
@@ -401,7 +427,7 @@ async function getRecommendations(
 }
 
 /* =========================================
-   SECTION 15 - Public Analytics API
+   SECTION 16 - Public Analytics API
    ========================================= */
 
 export const analyticsApi = Object.freeze({
@@ -410,6 +436,8 @@ export const analyticsApi = Object.freeze({
   getDashboardTrends,
 
   getDepartmentBreakdown,
+
+  getDepartmentAdoptionDetail,
 
   getDepartmentLicenseBreakdown,
 
@@ -438,13 +466,20 @@ export const analyticsApi = Object.freeze({
    - No employee-level leaderboard requests.
    - Separate protected and detailed
      department license endpoints.
+   - Separate protected department usage
+     and restricted adoption endpoints.
+   - Dedicated runtime response schemas
+     for restricted analytics.
+   - Detailed department adoption requires
+     administrator authorization and
+     separate backend privacy approval.
    - Detailed inventory requires administrator
      authorization and backend privacy approval.
 
    Request caching and retry policies are
    managed by the TanStack Query layer.
 
-   Detailed inventory must not be persisted
+   Restricted analytics must not be persisted
    in browser storage or shared across
    authenticated user sessions.
 

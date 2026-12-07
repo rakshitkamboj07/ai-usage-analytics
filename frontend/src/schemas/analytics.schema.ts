@@ -674,6 +674,238 @@ export const departmentBreakdownSchema =
 const MINIMUM_DEPARTMENT_GROUP_SIZE = 10;
 
 /* =========================================
+   Administrator Department Adoption
+
+   Exact activity counts are accepted only
+   through the restricted adoption endpoint.
+
+   Minimum department population: 10.
+
+   Backend authorization and privacy
+   approval remain authoritative.
+   ========================================= */
+
+export const departmentAdoptionDetailUsageSchema =
+  z.strictObject({
+    department: z.string().trim().min(1),
+
+    reported_users: nonNegativeIntegerSchema
+      .min(MINIMUM_DEPARTMENT_GROUP_SIZE)
+      .max(2_147_483_647),
+
+    copilot_active_users: nonNegativeIntegerSchema
+      .max(2_147_483_647),
+
+    headcount: z.null(),
+
+    daily_active_users: z.null(),
+
+    daily_prompts: z.null(),
+
+    copilot_prompts: z.null(),
+
+    total_prompts: z.null(),
+
+    total_active_days: z.null(),
+
+  }).superRefine((record, context) => {
+
+    if (
+      record.copilot_active_users >
+      record.reported_users
+    ) {
+      context.addIssue({
+        code: "custom",
+
+        message:
+          "Active Copilot users cannot exceed reported users.",
+
+        path: ["copilot_active_users"],
+      });
+    }
+  });
+
+/* =========================================
+   Administrator Department Adoption Report
+
+   Validate reporting dates, duplicate
+   departments and unavailable responses.
+
+   Exact active and inactive counts are
+   accepted under the separate backend policy.
+
+   No prompt or application metrics are
+   permitted in this response.
+   ========================================= */
+
+export const departmentAdoptionDetailSchema =
+  z.strictObject({
+    period_start: nullableDateSchema,
+
+    period_end: nullableDateSchema,
+
+    report_refresh_date: nullableDateSchema,
+
+    departments: z.array(
+      departmentAdoptionDetailUsageSchema,
+    ),
+
+    source_limitations:
+      sourceLimitationsSchema,
+
+  }).superRefine((report, context) => {
+
+    const reject = (
+      message: string,
+      path: (string | number)[],
+    ) => {
+      context.addIssue({
+        code: "custom",
+        message,
+        path,
+      });
+    };
+
+    const {
+      departments,
+      period_start,
+      period_end,
+      report_refresh_date,
+    } = report;
+
+    /*
+     * Unavailable restricted reports must
+     * not expose reporting snapshot dates.
+     */
+
+    if (departments.length === 0) {
+
+      if (
+        period_start !== null ||
+        period_end !== null ||
+        report_refresh_date !== null
+      ) {
+        reject(
+          "Unavailable department adoption must not expose snapshot dates.",
+          ["report_refresh_date"],
+        );
+      }
+
+      return;
+    }
+
+    /*
+     * Available department adoption requires
+     * a complete D90 reporting window.
+     */
+
+    if (
+      period_start === null ||
+      period_end === null ||
+      report_refresh_date === null
+    ) {
+      reject(
+        "Department adoption reporting dates are required.",
+        ["report_refresh_date"],
+      );
+
+      return;
+    }
+
+    if (period_end !== report_refresh_date) {
+      reject(
+        "Department adoption period end must match the report refresh date.",
+        ["period_end"],
+      );
+    }
+
+    const startTimestamp = Date.parse(
+      `${period_start}T00:00:00Z`,
+    );
+
+    const endTimestamp = Date.parse(
+      `${period_end}T00:00:00Z`,
+    );
+
+    const dayMilliseconds = 86_400_000;
+
+    if (
+      !Number.isFinite(startTimestamp) ||
+      !Number.isFinite(endTimestamp) ||
+      endTimestamp - startTimestamp !==
+        89 * dayMilliseconds
+    ) {
+      reject(
+        "Department adoption must span 90 consecutive reporting dates.",
+        ["period_end"],
+      );
+    }
+
+    const today = new Date()
+      .toISOString()
+      .slice(0, 10);
+
+    if (report_refresh_date > today) {
+      reject(
+        "Department adoption cannot contain a future snapshot.",
+        ["report_refresh_date"],
+      );
+    }
+
+    /*
+     * Prevent duplicate department records.
+     */
+
+    const departmentNames = new Set<string>();
+
+    let totalReportedUsers = 0;
+
+    let totalActiveUsers = 0;
+
+    for (
+      let index = 0;
+      index < departments.length;
+      index += 1
+    ) {
+
+      const record = departments[index];
+
+      if (!record) {
+        continue;
+      }
+
+      const departmentKey =
+        record.department.trim().toLowerCase();
+
+      if (departmentNames.has(departmentKey)) {
+        reject(
+          "Duplicate department adoption record.",
+          ["departments", index, "department"],
+        );
+      }
+
+      departmentNames.add(departmentKey);
+
+      totalReportedUsers += record.reported_users;
+
+      totalActiveUsers += record.copilot_active_users;
+    }
+
+    if (
+      !Number.isSafeInteger(totalReportedUsers) ||
+      !Number.isSafeInteger(totalActiveUsers) ||
+      totalReportedUsers > 2_147_483_647 ||
+      totalActiveUsers > totalReportedUsers
+    ) {
+      reject(
+        "Invalid aggregate department adoption population.",
+        ["departments"],
+      );
+    }
+  });
+
+
+/* =========================================
    Shared Department License Structure
    ========================================= */
 
@@ -1319,6 +1551,9 @@ export const analyticsResponseSchemas =
 
     "/dashboard/departments":
       departmentBreakdownSchema,
+
+    "/dashboard/department-adoption/detail":
+      departmentAdoptionDetailSchema,
 
     "/dashboard/department-licenses":
       isPreviewEnabled()

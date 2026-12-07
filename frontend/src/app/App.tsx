@@ -33,6 +33,8 @@ import {
 
 import {
   isPreviewEnabled,
+  isDepartmentAdoptionPreviewEnabled,
+  hasActivePreviewSession,
   startPreviewSession,
   clearPreviewSession,
 } from "../services/previewSession";
@@ -322,7 +324,9 @@ function PreviewSessionScreen({
 
 interface ApplicationRoutesProps {
   readonly previewMode: boolean;
+
   readonly cacheScope: string | null;
+
   readonly onEndSession?: () => void;
 }
 
@@ -331,6 +335,32 @@ function ApplicationRoutes({
   cacheScope,
   onEndSession,
 }: ApplicationRoutesProps) {
+
+  /* =======================================
+     Validate Local Preview Access
+     ======================================= */
+
+  const previewAccessEnabled =
+    previewMode &&
+
+    cacheScope !== null &&
+
+    hasActivePreviewSession(cacheScope);
+
+  /* =======================================
+     Restricted Adoption Preview
+
+     This enables frontend requests only.
+
+     Backend privacy approval and session
+     authorization remain mandatory.
+     ======================================= */
+
+  const departmentAdoptionPreviewEnabled =
+    previewAccessEnabled &&
+
+    isDepartmentAdoptionPreviewEnabled();
+
   return (
     <BrowserRouter>
       <Routes>
@@ -353,6 +383,10 @@ function ApplicationRoutes({
             }
           />
 
+          {/* =================================
+              Overview Dashboard
+              ================================= */}
+
           <Route
             path={APP_ROUTES.DASHBOARD}
             element={
@@ -360,18 +394,29 @@ function ApplicationRoutes({
                 <Dashboard
                   access={{
                     enabled:
-                      previewMode &&
-                      cacheScope !== null,
+                      previewAccessEnabled,
 
                     cacheScope:
                       cacheScope ?? "disabled",
 
                     canViewCosts: false,
+
+                    isAdmin: false,
+
+                    allowDepartmentAdoptionPreview:
+                      false,
                   }}
                 />
               </LazyPage>
             }
           />
+
+          {/* =================================
+              Paid Copilot Dashboard
+
+              Restricted adoption preview
+              is enabled only on this page.
+              ================================= */}
 
           <Route
             path={APP_ROUTES.COPILOT_PAID}
@@ -380,18 +425,32 @@ function ApplicationRoutes({
                 <CopilotPaid
                   access={{
                     enabled:
-                      previewMode &&
-                      cacheScope !== null,
+                      previewAccessEnabled,
 
                     cacheScope:
                       cacheScope ?? "disabled",
 
                     canViewCosts: false,
+
+                    isAdmin: false,
+
+                    canViewDepartmentLicenseDetail:
+                      false,
+
+                    canViewDepartmentAdoptionDetail:
+                      false,
+
+                    allowDepartmentAdoptionPreview:
+                      departmentAdoptionPreviewEnabled,
                   }}
                 />
               </LazyPage>
             }
           />
+
+          {/* =================================
+              Teams Premium
+              ================================= */}
 
           <Route
             path={APP_ROUTES.TEAMS_PREMIUM}
@@ -405,6 +464,10 @@ function ApplicationRoutes({
               )
             }
           />
+
+          {/* =================================
+              Recommendations
+              ================================= */}
 
           <Route
             path={APP_ROUTES.RECOMMENDATIONS}
@@ -466,7 +529,10 @@ function LocalPreviewApplication() {
     useState<string | null>(null);
 
   function handleConnect(token: string) {
-    const scope = startPreviewSession(token);
+    const scope =
+      startPreviewSession(token);
+
+    void queryClient.cancelQueries();
 
     queryClient.clear();
 
@@ -483,12 +549,21 @@ function LocalPreviewApplication() {
     queryClient.clear();
   }
 
+  /* =======================================
+     Preview Session Expiration
+
+     Cancel active requests and clear
+     cached analytics when access expires.
+     ======================================= */
+
   useEffect(() => {
     if (cacheScope === null) {
       return;
     }
 
-    const timeoutId = window.setTimeout(() => {
+    const activeScope = cacheScope;
+
+    function endSession() {
       clearPreviewSession();
 
       setCacheScope(null);
@@ -496,14 +571,64 @@ function LocalPreviewApplication() {
       void queryClient.cancelQueries();
 
       queryClient.clear();
-    }, SESSION_DURATION_MS);
+    }
+
+    function verifySession() {
+      if (
+        !hasActivePreviewSession(
+          activeScope,
+        )
+      ) {
+        endSession();
+      }
+    }
+
+    const timeoutId =
+      window.setTimeout(
+        endSession,
+        SESSION_DURATION_MS,
+      );
+
+    const intervalId =
+      window.setInterval(
+        verifySession,
+        1000,
+      );
+
+    window.addEventListener(
+      "focus",
+      verifySession,
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      verifySession,
+    );
+
+    verifySession();
 
     return () => {
       window.clearTimeout(timeoutId);
+
+      window.clearInterval(intervalId);
+
+      window.removeEventListener(
+        "focus",
+        verifySession,
+      );
+
+      document.removeEventListener(
+        "visibilitychange",
+        verifySession,
+      );
     };
   }, [cacheScope, queryClient]);
 
-  if (cacheScope === null) {
+  if (
+    cacheScope === null ||
+
+    !hasActivePreviewSession(cacheScope)
+  ) {
     return (
       <PreviewSessionScreen
         onConnect={handleConnect}

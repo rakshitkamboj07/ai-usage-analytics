@@ -6,37 +6,22 @@ import {
 
 import { analyticsApi } from "../services/analyticsApi";
 
+import {
+  isPreviewEnabled,
+  isDepartmentAdoptionPreviewEnabled,
+  hasActivePreviewSession,
+} from "../services/previewSession";
+
 import type {
   UsageSummaryQuery,
 } from "../types/analytics";
 
 /* =========================================
    AI Usage Pulse - Analytics Query Hooks
-
-   Connects React components to validated
-   backend analytics services.
-
-   Responsibilities:
-   - Analytics query keys.
-   - Request lifecycle management.
-   - Request cancellation.
-   - In-memory caching.
-   - Explicit query activation.
-   - Authentication-aware cache scoping.
-   - Administrator-only detailed inventory.
    ========================================= */
 
 /* =========================================
    SECTION 01 - Query Access Configuration
-
-   Queries remain disabled until access
-   has been explicitly enabled.
-
-   The scope must represent the authenticated
-   session.
-
-   Never use an access token or secret
-   as a query scope.
    ========================================= */
 
 export interface AnalyticsQueryOptions {
@@ -45,18 +30,21 @@ export interface AnalyticsQueryOptions {
   readonly cacheScope?: string;
 }
 
-/**
- * Administrator-only query configuration.
- *
- * isAdmin must be derived from the
- * authenticated session, not from user
- * input or preview configuration.
- *
- * Backend authorization remains mandatory.
- */
 export interface AdminAnalyticsQueryOptions
   extends AnalyticsQueryOptions {
+
   readonly isAdmin?: boolean;
+}
+
+/*
+ * Preview access remains separate from
+ * production administrator access.
+ */
+
+export interface DepartmentAdoptionQueryOptions
+  extends AdminAnalyticsQueryOptions {
+
+  readonly allowLocalPreview?: boolean;
 }
 
 /* =========================================
@@ -66,12 +54,14 @@ export interface AdminAnalyticsQueryOptions
 function resolveCacheScope(
   options: AnalyticsQueryOptions,
 ): string {
+
   return options.cacheScope?.trim() || "disabled";
 }
 
 function isQueryEnabled(
   options: AnalyticsQueryOptions,
 ): boolean {
+
   const scope = options.cacheScope?.trim();
 
   return (
@@ -82,33 +72,55 @@ function isQueryEnabled(
   );
 }
 
-/**
- * Detailed inventory requires explicit
- * activation and administrator access.
- */
+/* Production administrator access */
+
 function isAdminQueryEnabled(
   options: AdminAnalyticsQueryOptions,
 ): boolean {
+
   return (
     isQueryEnabled(options) &&
+    !isPreviewEnabled() &&
     options.isAdmin === true
   );
 }
 
 /* =========================================
+   Restricted Adoption Preview Access
+
+   Requires:
+   - Explicit query activation.
+   - Development preview mode.
+   - Separate frontend preview flag.
+   - Explicit caller permission.
+   - Valid matching preview session.
+
+   Backend approval remains mandatory.
+   ========================================= */
+
+function isAdoptionPreviewQueryEnabled(
+  options: DepartmentAdoptionQueryOptions,
+): boolean {
+
+  return (
+    isQueryEnabled(options) &&
+
+    options.allowLocalPreview === true &&
+
+    isDepartmentAdoptionPreviewEnabled() &&
+
+    hasActivePreviewSession(
+      resolveCacheScope(options),
+    )
+  );
+}
+
+/* =========================================
    SECTION 03 - Central Query Keys
-
-   Each endpoint has a separate cache key.
-
-   Usage summary filters are included in
-   the key to prevent different department
-   responses from sharing the same cache.
-
-   Detailed department inventory uses
-   a separate administrator cache key.
    ========================================= */
 
 export const analyticsQueryKeys = Object.freeze({
+
   all: ["analytics"] as const,
 
   scope: (cacheScope: string) =>
@@ -136,6 +148,33 @@ export const analyticsQueryKeys = Object.freeze({
       cacheScope,
       "dashboard",
       "departments",
+    ] as const,
+
+  departmentAdoptionDetail: (
+    cacheScope: string,
+  ) =>
+    [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "department-adoption-detail",
+      "admin",
+    ] as const,
+
+  /*
+   * Restricted preview data uses a
+   * separate cache key.
+   */
+
+  departmentAdoptionPreview: (
+    cacheScope: string,
+  ) =>
+    [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "department-adoption-detail",
+      "local-preview",
     ] as const,
 
   departmentLicenseBreakdown: (
@@ -204,7 +243,9 @@ export const analyticsQueryKeys = Object.freeze({
 export function useDashboardOverview(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.dashboardOverview(
         resolveCacheScope(options),
@@ -226,7 +267,9 @@ export function useDashboardOverview(
 export function useDashboardTrends(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.dashboardTrends(
         resolveCacheScope(options),
@@ -242,13 +285,15 @@ export function useDashboardTrends(
 }
 
 /* =========================================
-   SECTION 06 - Department Usage Hook
+   SECTION 06 - Protected Department Usage
    ========================================= */
 
 export function useDepartmentBreakdown(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.departmentBreakdown(
         resolveCacheScope(options),
@@ -264,19 +309,157 @@ export function useDepartmentBreakdown(
 }
 
 /* =========================================
-   SECTION 07 - Protected Department License Hook
+   SECTION 07 - Restricted Department Adoption
 
-   Available to Analytics.Reader and
-   Analytics.Admin.
+   Supports independent access modes:
 
-   Uses the standard privacy-protected
-   department license endpoint.
+   1. Authenticated production administrator.
+   2. Explicitly enabled local preview.
+
+   Preview access does not establish
+   production administrator identity.
+
+   Restricted data must remain separate
+   from standard Reader analytics.
+   ========================================= */
+
+export function useDepartmentAdoptionDetail(
+  options: DepartmentAdoptionQueryOptions = {},
+) {
+
+  const previewMode =
+    isPreviewEnabled();
+
+  const canAccessProduction =
+    !previewMode &&
+    isAdminQueryEnabled(options);
+
+  const canAccessPreview =
+    previewMode &&
+    isAdoptionPreviewQueryEnabled(options);
+
+  const canAccessDetail =
+    canAccessProduction ||
+    canAccessPreview;
+
+  const cacheScope =
+    canAccessDetail
+      ? resolveCacheScope(options)
+      : "disabled";
+
+  const queryKey =
+    previewMode
+
+      ? analyticsQueryKeys.departmentAdoptionPreview(
+          cacheScope,
+        )
+
+      : analyticsQueryKeys.departmentAdoptionDetail(
+          cacheScope,
+        );
+
+  return useQuery({
+
+    queryKey,
+
+    queryFn: canAccessDetail
+
+      ? ({ signal }) => {
+
+          /*
+           * Revalidate preview access
+           * immediately before execution.
+           */
+
+          if (
+            previewMode &&
+            !isAdoptionPreviewQueryEnabled(
+              options,
+            )
+          ) {
+
+            throw new Error(
+              "Restricted adoption preview session is unavailable or expired.",
+            );
+          }
+
+          if (
+            !previewMode &&
+            !isAdminQueryEnabled(options)
+          ) {
+
+            throw new Error(
+              "Restricted department adoption access is unavailable.",
+            );
+          }
+
+          return analyticsApi.getDepartmentAdoptionDetail({
+            signal,
+          });
+        }
+
+      : skipToken,
+
+    enabled: canAccessDetail,
+
+    /*
+     * Restricted data must be revalidated.
+     */
+
+    staleTime: 0,
+
+    /*
+     * Remove inactive restricted queries.
+     */
+
+    gcTime: 0,
+
+    /*
+     * No automatic retry.
+     */
+
+    retry: false,
+
+    retryOnMount: false,
+
+    /*
+     * No previous-session fallback.
+     */
+
+    placeholderData: undefined,
+
+    initialData: undefined,
+
+    /*
+     * Revalidate authorized requests.
+     */
+
+    refetchOnMount: "always",
+
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
+
+    /*
+     * No background polling.
+     */
+
+    refetchInterval: false,
+
+    refetchIntervalInBackground: false,
+  });
+}
+
+/* =========================================
+   SECTION 08 - Protected Department License
    ========================================= */
 
 export function useDepartmentLicenseBreakdown(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.departmentLicenseBreakdown(
         resolveCacheScope(options),
@@ -292,25 +475,12 @@ export function useDepartmentLicenseBreakdown(
 }
 
 /* =========================================
-   SECTION 08 - Detailed Department License Hook
+   SECTION 09 - Detailed Department License
 
-   Required role:
-   Analytics.Admin
+   Production administrator access only.
 
-   Required backend controls:
-   - Live data release approval.
-   - Department license policy approval.
-   - Department license persistence approval.
-   - Department license release approval.
-
-   Detailed records must not be exposed
-   to unauthorized sessions.
-
-   skipToken prevents the disabled query
-   from executing through manual refetch.
-
-   The disabled cache scope is separate
-   from authenticated administrator scopes.
+   Restricted adoption preview does not
+   authorize this endpoint.
    ========================================= */
 
 export function useDepartmentLicenseDetail(
@@ -326,60 +496,39 @@ export function useDepartmentLicenseDetail(
       : "disabled";
 
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.departmentLicenseDetail(
         cacheScope,
       ),
 
     queryFn: canAccessDetail
+
       ? ({ signal }) =>
           analyticsApi.getDepartmentLicenseDetail({
             signal,
           })
+
       : skipToken,
 
     enabled: canAccessDetail,
 
-    /*
-     * Detailed inventory must be treated
-     * as stale and revalidated when an
-     * authorized observer mounts.
-     */
     staleTime: 0,
 
-    /*
-     * Remove inactive detailed queries
-     * from the in-memory query cache.
-     */
     gcTime: 0,
 
-    /*
-     * Do not automatically retry rejected
-     * authorization or privacy requests.
-     */
     retry: false,
 
-    /*
-     * Do not reuse previous query data
-     * across session or access changes.
-     */
     placeholderData: undefined,
 
     initialData: undefined,
 
-    /*
-     * Revalidate on mount, focus and
-     * network reconnection.
-     */
     refetchOnMount: "always",
 
     refetchOnWindowFocus: true,
 
     refetchOnReconnect: true,
 
-    /*
-     * No periodic background polling.
-     */
     refetchInterval: false,
 
     refetchIntervalInBackground: false,
@@ -387,23 +536,28 @@ export function useDepartmentLicenseDetail(
 }
 
 /* =========================================
-   SECTION 09 - Usage Summary Hook
+   SECTION 10 - Usage Summary Hook
    ========================================= */
 
 export function useUsageSummary(
   query: UsageSummaryQuery = {},
+
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.usageSummary(
         resolveCacheScope(options),
+
         query.department_id ?? null,
       ),
 
     queryFn: ({ signal }) =>
       analyticsApi.getUsageSummary(
         query,
+
         {
           signal,
         },
@@ -414,19 +568,15 @@ export function useUsageSummary(
 }
 
 /* =========================================
-   SECTION 10 - Cost Overview Hook
-
-   The backend requires Analytics.Admin.
-
-   The caller must enable this query only
-   when the authenticated session has
-   appropriate access.
+   SECTION 11 - Cost Overview Hook
    ========================================= */
 
 export function useCostOverview(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.costOverview(
         resolveCacheScope(options),
@@ -442,15 +592,15 @@ export function useCostOverview(
 }
 
 /* =========================================
-   SECTION 11 - Department Cost Hook
-
-   The backend requires Analytics.Admin.
+   SECTION 12 - Department Cost Hook
    ========================================= */
 
 export function useDepartmentCostBreakdown(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.departmentCostBreakdown(
         resolveCacheScope(options),
@@ -466,13 +616,15 @@ export function useDepartmentCostBreakdown(
 }
 
 /* =========================================
-   SECTION 12 - Recommendations Hook
+   SECTION 13 - Recommendations Hook
    ========================================= */
 
 export function useRecommendations(
   options: AnalyticsQueryOptions = {},
 ) {
+
   return useQuery({
+
     queryKey:
       analyticsQueryKeys.recommendations(
         resolveCacheScope(options),
@@ -490,40 +642,41 @@ export function useRecommendations(
 /* =========================================
    Security and Privacy Notes
 
-   - Automatic fetching is disabled by default.
-   - Cache keys support session isolation.
-   - Access tokens must never appear in keys.
-   - Requests receive cancellation signals.
+   - Automatic fetching disabled by default.
+   - Session-specific cache isolation.
+   - No access tokens in cache keys.
+   - Request cancellation supported.
    - No persistent browser storage.
-   - No automatic mock data fallback.
-   - No unsupported reporting-period filters.
-   - No employee-level analytics requests.
-   - Backend authorization remains mandatory.
+   - No mock data fallback.
+   - No employee-level analytics.
 
-   Detailed Department License Controls:
+   Restricted Department Adoption:
 
-   - Explicit administrator query activation.
-   - Separate administrator cache key.
+   - Separate production and preview access.
+   - Separate production and preview caches.
+   - Explicit local preview activation.
+   - Active preview session validation.
+   - Preview access checked before requests.
    - Disabled queries use skipToken.
-   - No automatic retry.
+   - No automatic request retry.
    - No previous-session placeholder data.
    - No periodic background polling.
-   - Immediate eligibility for garbage
-     collection when queries become inactive.
-   - Backend privacy approval is mandatory.
+   - Inactive restricted queries eligible
+     for immediate garbage collection.
 
-   Authentication integration must provide
-   verified session scopes, role-aware query
-   activation, cancellation and cache cleanup
-   on logout or role changes.
+   Production administrator identity must
+   originate from authenticated role claims.
 
-   Components must not render detailed data
-   when access is disabled or the detailed
-   query is in an error state.
+   Local preview never grants production
+   administrator privileges.
 
-   Query activation and cache scoping are
-   frontend controls, not security boundaries.
+   Components must hide restricted data
+   during access changes, session expiration,
+   revalidation and request failures.
 
-   Backend authentication, authorization
-   and privacy enforcement remain authoritative.
+   Session termination must cancel requests
+   and clear the relevant query cache.
+
+   Backend authorization and privacy
+   enforcement remain authoritative.
    ========================================= */

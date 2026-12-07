@@ -1,6 +1,15 @@
+
 import type {
   DepartmentAdoptionItem,
 } from "../../types/department.types";
+
+import type {
+  DepartmentBreakdown,
+} from "../../types/analytics";
+
+import {
+  departmentAdoptionDetailSchema,
+} from "../../schemas/analytics.schema";
 
 import type {
   DashboardAnalyticsViewModel,
@@ -8,6 +17,11 @@ import type {
 
 /* =========================================
    AI Usage Pulse - Department Usage Mapper
+
+   Supports:
+
+   - Protected department usage analytics.
+   - Restricted administrator adoption.
 
    Uses released Microsoft Graph department
    aggregates through the backend API.
@@ -39,7 +53,13 @@ const REPORTING_DAYS = 90;
 
 const MINIMUM_GROUP_SIZE = 10;
 
+const MAXIMUM_USER_COUNT = 2_147_483_647;
+
 const MILLISECONDS_PER_DAY = 86_400_000;
+
+type DepartmentMappingPolicy =
+  | "protected"
+  | "restricted-adoption";
 
 /* =========================================
    Unavailable State
@@ -114,12 +134,30 @@ function isValidDate(
 }
 
 /* =========================================
-   Department Usage Chart Mapper
+   Shared Department Mapping
+
+   The protected policy retains active
+   and inactive group suppression.
+
+   Restricted adoption accepts exact
+   counts released by the dedicated
+   administrator endpoint.
+
+   Both policies retain minimum population,
+   reporting-window and count validation.
+
+   This internal function does not grant
+   authorization to restricted data.
    ========================================= */
 
-export function mapDepartmentUsageChart(
+function mapDepartmentBreakdown(
   dashboard: DashboardAnalyticsViewModel | null,
+
+  breakdown: DepartmentBreakdown | null,
+
+  policy: DepartmentMappingPolicy,
 ): DepartmentUsageChartData {
+
   if (
     dashboard === null ||
     !dashboard.reporting.dataAvailable
@@ -129,13 +167,14 @@ export function mapDepartmentUsageChart(
     );
   }
 
-  const breakdown = dashboard.departments;
-
   if (breakdown === null) {
     return unavailable(
       "Department usage data has not been retrieved.",
     );
   }
+
+  const restrictedAdoption =
+    policy === "restricted-adoption";
 
   const {
     period_start,
@@ -144,7 +183,25 @@ export function mapDepartmentUsageChart(
     departments,
   } = breakdown;
 
-  /* Validate reporting metadata */
+  /* =======================================
+     Empty Restricted Reports
+
+     Empty responses do not indicate
+     zero department activity.
+     ======================================= */
+
+  if (
+    restrictedAdoption &&
+    departments.length === 0
+  ) {
+    return unavailable(
+      "Restricted department adoption data is unavailable.",
+    );
+  }
+
+  /* =======================================
+     Validate Reporting Metadata
+     ======================================= */
 
   if (
     dashboard.reporting.periodCode !==
@@ -158,14 +215,21 @@ export function mapDepartmentUsageChart(
     );
   }
 
-  /* Ensure department and overview
-     reporting snapshots are aligned */
+  /* =======================================
+     Align Organization and Department
+     Reporting Snapshots
+     ======================================= */
 
   if (
-    period_start !== dashboard.reporting.periodStart ||
-    period_end !== dashboard.reporting.periodEnd ||
+    period_start !==
+      dashboard.reporting.periodStart ||
+
+    period_end !==
+      dashboard.reporting.periodEnd ||
+
     report_refresh_date !==
       dashboard.reporting.reportRefreshDate ||
+
     period_end !== report_refresh_date
   ) {
     return unavailable(
@@ -191,7 +255,9 @@ export function mapDepartmentUsageChart(
     );
   }
 
-  /* Map released department records */
+  /* =======================================
+     Map Released Department Records
+     ======================================= */
 
   const items: DepartmentAdoptionItem[] = [];
 
@@ -200,11 +266,14 @@ export function mapDepartmentUsageChart(
   let hasUnavailableDepartments = false;
 
   for (const record of departments) {
+
     const department =
       record.department.trim();
 
     const departmentKey =
       department.toLowerCase();
+
+    /* Reject invalid or duplicate names */
 
     if (
       department.length === 0 ||
@@ -223,18 +292,35 @@ export function mapDepartmentUsageChart(
     const activeUsers =
       record.copilot_active_users;
 
-    /* Never reconstruct missing metrics */
+    /* =====================================
+       Missing Metrics
+
+       Protected records may contain
+       privacy-suppressed null values.
+
+       Restricted records must contain
+       both exact source counts.
+       ===================================== */
 
     if (
       reportedUsers === null ||
       activeUsers === null
     ) {
+
+      if (restrictedAdoption) {
+        return unavailable(
+          "Restricted department adoption contains missing user counts.",
+        );
+      }
+
       hasUnavailableDepartments = true;
 
       continue;
     }
 
-    /* Reject inconsistent user counts */
+    /* =====================================
+       Count Consistency
+       ===================================== */
 
     if (
       !isValidCount(reportedUsers) ||
@@ -246,11 +332,38 @@ export function mapDepartmentUsageChart(
       );
     }
 
-    /* Protect small reporting populations */
+    if (
+      restrictedAdoption &&
+      (
+        reportedUsers > MAXIMUM_USER_COUNT ||
+        activeUsers > MAXIMUM_USER_COUNT
+      )
+    ) {
+      return unavailable(
+        "Restricted department adoption contains invalid user counts.",
+      );
+    }
+
+    /* =====================================
+       Minimum Department Population
+
+       Both policies require at least
+       10 reported Copilot users.
+
+       Restricted adoption does not
+       authorize smaller populations.
+       ===================================== */
 
     if (
       reportedUsers < MINIMUM_GROUP_SIZE
     ) {
+
+      if (restrictedAdoption) {
+        return unavailable(
+          "Restricted department adoption contains an ineligible population.",
+        );
+      }
+
       hasUnavailableDepartments = true;
 
       continue;
@@ -259,19 +372,39 @@ export function mapDepartmentUsageChart(
     const inactiveUsers =
       reportedUsers - activeUsers;
 
-    /* Additional conservative privacy check.
-       Backend privacy remains authoritative. */
+    /* =====================================
+       Protected Reader Privacy Checks
+
+       Standard department analytics
+       retain active and complementary
+       inactive group suppression.
+
+       Only the separate restricted
+       adoption response may contain
+       approved exact small activity counts.
+       ===================================== */
 
     if (
-      !isEligibleGroup(activeUsers) ||
-      !isEligibleGroup(inactiveUsers)
+      !restrictedAdoption &&
+      (
+        !isEligibleGroup(activeUsers) ||
+        !isEligibleGroup(inactiveUsers)
+      )
     ) {
       hasUnavailableDepartments = true;
 
       continue;
     }
 
-    /* Calculate adoption among reported users */
+    /* =====================================
+       Calculate Department Adoption
+
+       Active Copilot users divided by
+       reported Copilot users.
+
+       This is not workforce adoption
+       or license utilization.
+       ===================================== */
 
     const adoptionRate =
       (activeUsers / reportedUsers) * 100;
@@ -295,7 +428,9 @@ export function mapDepartmentUsageChart(
     });
   }
 
-  /* Highest usage percentage first */
+  /* =======================================
+     Highest Adoption Percentage First
+     ======================================= */
 
   items.sort(
     (left, right) =>
@@ -325,7 +460,94 @@ export function mapDepartmentUsageChart(
 }
 
 /* =========================================
-   Data Integrity Notes
+   Protected Department Usage Mapper
+
+   Available to standard dashboard charts.
+
+   Existing reader privacy checks remain
+   unchanged.
+   ========================================= */
+
+export function mapDepartmentUsageChart(
+  dashboard: DashboardAnalyticsViewModel | null,
+): DepartmentUsageChartData {
+
+  return mapDepartmentBreakdown(
+    dashboard,
+
+    dashboard?.departments ?? null,
+
+    "protected",
+  );
+}
+
+/* =========================================
+   Restricted Department Adoption Mapper
+
+   Must receive data from the dedicated
+   administrator adoption endpoint.
+
+   The caller must verify current access
+   and successful request completion.
+
+   Never substitute protected reader
+   records for restricted endpoint data.
+
+   Runtime schema validation does not
+   replace backend authorization.
+   ========================================= */
+
+export function mapDepartmentAdoptionDetailChart(
+  dashboard: DashboardAnalyticsViewModel | null,
+
+  detail: DepartmentBreakdown | null,
+): DepartmentUsageChartData {
+
+  if (
+    dashboard === null ||
+    !dashboard.reporting.dataAvailable
+  ) {
+    return unavailable(
+      "Copilot department analytics are unavailable.",
+    );
+  }
+
+  if (detail === null) {
+    return unavailable(
+      "Restricted department adoption data has not been retrieved.",
+    );
+  }
+
+  /* =======================================
+     Revalidate Restricted Response
+
+     Reject invalid counts, duplicate
+     departments, unsupported metrics
+     and inconsistent reporting dates.
+     ======================================= */
+
+  const validation =
+    departmentAdoptionDetailSchema.safeParse(
+      detail,
+    );
+
+  if (!validation.success) {
+    return unavailable(
+      "Restricted department adoption contains an invalid response.",
+    );
+  }
+
+  return mapDepartmentBreakdown(
+    dashboard,
+
+    validation.data,
+
+    "restricted-adoption",
+  );
+}
+
+/* =========================================
+   Data Integrity and Privacy Notes
 
    - No mock data.
    - No hardcoded adoption percentages.
@@ -335,10 +557,23 @@ export function mapDepartmentUsageChart(
    - No mixed reporting periods.
    - Genuine zero activity is preserved.
    - Missing metrics remain unavailable.
-   - Active and inactive groups are protected.
-   - Backend privacy remains authoritative.
+   - Minimum department population retained.
+   - Standard active and inactive group
+     suppression remains unchanged.
+   - Restricted adoption uses a separate
+     endpoint and runtime schema.
+   - Restricted adoption does not authorize
+     department prompt or application metrics.
+   - Restricted records must not enter
+     standard Reader-level analytics.
+   - No automatic fallback to restricted
+     data when protected data is unavailable.
 
-   Department usage represents adoption
+   Department adoption represents usage
    among reported Copilot users, not the
    complete departmental workforce.
+
+   Backend authorization, privacy approval
+   and residual population checks remain
+   authoritative.
    ========================================= */

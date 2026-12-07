@@ -747,6 +747,240 @@ def get_department_breakdown(
 # DEPARTMENT LICENSE ANALYTICS
 # ============================================================
 
+
+def get_department_adoption_detail(
+    db: Session,
+) -> DepartmentBreakdown:
+
+    from app.models import DepartmentAdoptionDetail
+
+    limitations = [
+        "Department adoption is based on Microsoft Graph "
+        "D90 Copilot usage reports.",
+        "Adoption represents active Copilot users divided "
+        "by reported Copilot users within each department.",
+        "Reported users do not represent total department "
+        "headcount or current assigned license seats.",
+        "Detailed department adoption is restricted to "
+        "authorized analytics administrators.",
+        "Small activity counts may carry indirect "
+        "identification risks.",
+        "Department classification uses directory "
+        "membership observed during synchronization.",
+        "Department prompt totals and application-level "
+        "activity are excluded from this report.",
+    ]
+
+    def unavailable(
+        reason: str,
+    ) -> DepartmentBreakdown:
+
+        return DepartmentBreakdown(
+            departments=[],
+            source_limitations=[
+                *limitations,
+                reason,
+            ],
+        )
+
+    required_controls = (
+        settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_ADOPTION_POLICY_APPROVED,
+        settings.PRIVACY_DEPARTMENT_ADOPTION_PERSISTENCE_APPROVED,
+        settings.PRIVACY_DEPARTMENT_ADOPTION_RELEASE_APPROVED,
+    )
+
+    if not all(
+        control is True
+        for control in required_controls
+    ):
+
+        return unavailable(
+            "Detailed department adoption release "
+            "is not approved."
+        )
+
+    organization = _latest_organization_aggregate(db)
+
+    if organization is None:
+
+        return unavailable(
+            "Organization Copilot reporting snapshot "
+            "is unavailable."
+        )
+
+    refresh_date = organization.report_refresh_date
+
+    minimum = _minimum_group_size()
+
+    max_integer = 2_147_483_647
+
+    organization_population = organization.reported_users
+
+    organization_active = organization.active_users
+
+    if (
+        type(organization_population) is not int
+        or type(organization_active) is not int
+        or not minimum <= organization_population <= max_integer
+        or not 0 <= organization_active <= organization_population
+    ):
+
+        return unavailable(
+            "Organization activity counts are unavailable "
+            "or invalid."
+        )
+
+    rows = db.execute(
+        select(
+            Department.id.label("department_id"),
+            Department.name.label("department"),
+            DepartmentAdoptionDetail.reported_users,
+            DepartmentAdoptionDetail.active_users,
+        )
+        .join(
+            DepartmentAdoptionDetail,
+            DepartmentAdoptionDetail.department_id
+            == Department.id,
+        )
+        .where(
+            DepartmentAdoptionDetail.period_code
+            == _PERIOD_CODE,
+            DepartmentAdoptionDetail.report_refresh_date
+            == refresh_date,
+        )
+        .order_by(Department.name)
+    ).all()
+
+    if not rows:
+
+        return unavailable(
+            "No detailed department adoption records "
+            "are available for the latest D90 snapshot."
+        )
+
+    departments = []
+
+    seen_department_ids = set()
+
+    seen_department_names = set()
+
+    published_population = 0
+
+    published_active = 0
+
+    for row in rows:
+
+        department_id = row.department_id
+
+        department_name = row.department
+
+        reported_users = row.reported_users
+
+        active_users = row.active_users
+
+        if (
+            type(department_id) is not int
+            or department_id <= 0
+            or not isinstance(department_name, str)
+            or not department_name.strip()
+            or type(reported_users) is not int
+            or type(active_users) is not int
+            or not minimum <= reported_users <= max_integer
+            or not 0 <= active_users <= reported_users
+        ):
+
+            return unavailable(
+                "Detailed department adoption contains "
+                "invalid aggregate records."
+            )
+
+        normalized_name = " ".join(
+            department_name.split()
+        ).casefold()
+
+        if (
+            department_id in seen_department_ids
+            or normalized_name in seen_department_names
+        ):
+
+            return unavailable(
+                "Duplicate department adoption "
+                "records were detected."
+            )
+
+        seen_department_ids.add(department_id)
+
+        seen_department_names.add(normalized_name)
+
+        published_population += reported_users
+
+        published_active += active_users
+
+        departments.append(
+            DepartmentUsage(
+                department=department_name,
+                headcount=None,
+                reported_users=reported_users,
+                daily_active_users=None,
+                daily_prompts=None,
+                copilot_active_users=active_users,
+                copilot_prompts=None,
+                total_prompts=None,
+                total_active_days=None,
+            )
+        )
+
+    residual_population = (
+        organization_population
+        - published_population
+    )
+
+    residual_active = (
+        organization_active
+        - published_active
+    )
+
+    residual_inactive = (
+        residual_population
+        - residual_active
+    )
+
+    if (
+        residual_population < 0
+        or residual_active < 0
+        or residual_inactive < 0
+    ):
+
+        return unavailable(
+            "Department adoption aggregates are "
+            "inconsistent with organization totals."
+        )
+
+    if (
+        0 < residual_population < minimum
+        or 0 < residual_active < minimum
+        or 0 < residual_inactive < minimum
+    ):
+
+        return unavailable(
+            "Department adoption is suppressed "
+            "to protect residual groups."
+        )
+
+    return DepartmentBreakdown(
+        period_start=_period_start(refresh_date),
+        period_end=refresh_date,
+        report_refresh_date=refresh_date,
+        departments=departments,
+        source_limitations=limitations,
+    )
+
+
+# ============================================================
+# DEPARTMENT LICENSE ANALYTICS
+# ============================================================
+
 def get_department_license_breakdown(
     db: Session,
 ) -> DepartmentLicenseBreakdown:
