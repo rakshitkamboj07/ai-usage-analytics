@@ -1541,6 +1541,227 @@ export const recommendationReportSchema =
    response validators.
    ========================================= */
 
+/* =========================================
+   Historical Teams Premium License Inventory
+   ========================================= */
+
+const licenseHistoryCountSchema = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER);
+
+const licenseHistoryDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return (
+      Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  });
+
+export const licenseHistoryObservationSchema =
+  z.object({
+    snapshot_date: licenseHistoryDateSchema,
+
+    enabled_seats: licenseHistoryCountSchema,
+
+    assigned_seats: licenseHistoryCountSchema,
+
+    available_seats: licenseHistoryCountSchema,
+
+    overallocated_seats: licenseHistoryCountSchema,
+
+    allocation_percent: z
+      .number()
+      .finite()
+      .nonnegative()
+      .nullable(),
+
+    product_count: z
+      .number()
+      .int()
+      .positive()
+      .max(2147483647),
+  })
+  .superRefine((item, ctx) => {
+
+    const validCapacity =
+      item.available_seats <= item.enabled_seats &&
+      item.overallocated_seats <= item.assigned_seats &&
+      item.assigned_seats - item.overallocated_seats ===
+        item.enabled_seats - item.available_seats;
+
+    if (!validCapacity) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Historical inventory counts do not reconcile.",
+      });
+    }
+
+    if (item.enabled_seats === 0) {
+      if (item.allocation_percent !== null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["allocation_percent"],
+          message: "Allocation requires enabled capacity.",
+        });
+      }
+
+      return;
+    }
+
+    const expectedRate =
+      (item.assigned_seats / item.enabled_seats) * 100;
+
+    if (
+      item.allocation_percent === null ||
+      Math.abs(
+        item.allocation_percent - expectedRate,
+      ) > 0.005001
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["allocation_percent"],
+        message: "Historical allocation rate is inconsistent.",
+      });
+    }
+  });
+
+export const licenseHistoryReportSchema =
+  z.object({
+    product_category: z.literal("teams_premium"),
+
+    requested_days: z
+      .number()
+      .int()
+      .min(1)
+      .max(90),
+
+    period_start:
+      licenseHistoryDateSchema.nullable(),
+
+    period_end:
+      licenseHistoryDateSchema.nullable(),
+
+    latest_snapshot_date:
+      licenseHistoryDateSchema.nullable(),
+
+    data_available: z.boolean(),
+
+    observations: z
+      .array(licenseHistoryObservationSchema)
+      .max(90),
+
+    source_limitations: z.array(z.string()),
+  })
+  .superRefine((report, ctx) => {
+
+    function invalid(message: string) {
+      ctx.addIssue({
+        code: "custom",
+        message,
+      });
+    }
+
+    if (!report.data_available) {
+      if (
+        report.observations.length !== 0 ||
+        report.period_start !== null ||
+        report.period_end !== null ||
+        report.latest_snapshot_date !== null
+      ) {
+        invalid(
+          "Unavailable history contains observations or dates.",
+        );
+      }
+
+      return;
+    }
+
+    if (
+      report.observations.length === 0 ||
+      report.period_start === null ||
+      report.period_end === null ||
+      report.latest_snapshot_date === null
+    ) {
+      invalid(
+        "Available history requires observations and dates.",
+      );
+
+      return;
+    }
+
+    const dates = report.observations.map(
+      (item) => item.snapshot_date,
+    );
+
+    const uniqueDates = new Set(dates);
+
+    if (uniqueDates.size !== dates.length) {
+      invalid("Duplicate historical snapshot dates.");
+    }
+
+    for (let index = 1; index < dates.length; index++) {
+      if (dates[index] <= dates[index - 1]) {
+        invalid(
+          "Historical snapshots must be in ascending order.",
+        );
+
+        break;
+      }
+    }
+
+    const firstDate = dates[0];
+
+    const lastDate = dates[dates.length - 1];
+
+    if (
+      firstDate !== report.period_start ||
+      lastDate !== report.period_end ||
+      lastDate !== report.latest_snapshot_date
+    ) {
+      invalid("Historical reporting dates do not reconcile.");
+    }
+
+    const start = Date.parse(
+      `${report.period_start}T00:00:00Z`,
+    );
+
+    const end = Date.parse(
+      `${report.period_end}T00:00:00Z`,
+    );
+
+    const dayCount =
+      Math.floor((end - start) / 86400000) + 1;
+
+    if (
+      !Number.isFinite(dayCount) ||
+      dayCount < 1 ||
+      dayCount > report.requested_days ||
+      report.observations.length > dayCount
+    ) {
+      invalid(
+        "Historical observations exceed the reporting window.",
+      );
+    }
+
+    const productCounts = new Set(
+      report.observations.map(
+        (item) => item.product_count,
+      ),
+    );
+
+    if (productCounts.size !== 1) {
+      invalid(
+        "Historical product coverage is inconsistent.",
+      );
+    }
+  });
+
 export const analyticsResponseSchemas =
   Object.freeze({
     "/dashboard/overview":
@@ -1548,6 +1769,9 @@ export const analyticsResponseSchemas =
 
     "/dashboard/trends":
       dashboardTrendsSchema,
+
+    "/dashboard/license-history":
+      licenseHistoryReportSchema,
 
     "/dashboard/departments":
       departmentBreakdownSchema,

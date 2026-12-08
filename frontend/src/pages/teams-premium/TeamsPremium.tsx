@@ -33,6 +33,31 @@ import type {
   DashboardAnalyticsViewModel,
 } from "../../features/dashboard/dashboard.mapper";
 
+import { useLicenseHistory } from "../../hooks/useAnalytics";
+
+import TeamsPremiumDataLimitations from
+  "../../components/charts/TeamsPremiumDataLimitations";
+
+import TeamsPremiumBusinessInsights from
+  "../../components/charts/TeamsPremiumBusinessInsights";
+
+import TeamsPremiumHistoricalAllocationChart from
+  "../../components/charts/TeamsPremiumHistoricalAllocationChart";
+
+import DepartmentAssignmentRateChart from
+  "../../components/charts/DepartmentAssignmentRateChart";
+
+import {
+  mapDepartmentAssignmentRate,
+} from "../../features/dashboard/dashboard.charts.mapper";
+
+import DepartmentLicenseChart from
+  "../../components/charts/DepartmentLicenseChart";
+
+import {
+  mapPositiveDepartmentLicenseChart,
+} from "../../features/dashboard/dashboard.charts.mapper";
+
 import TeamsPremiumLicenseAllocationChart from
   "../../components/charts/TeamsPremiumLicenseAllocationChart";
 
@@ -795,9 +820,14 @@ export default function TeamsPremium({
   access,
 }: TeamsPremiumProps) {
 
+  const licenseHistory = useLicenseHistory({
+    enabled: access?.enabled ?? false,
+    cacheScope: access?.cacheScope,
+  });
+
   const dashboard =
     useDashboardData({
-      ...access,
+      ...(access ?? {}),
       canViewCosts: false,
       canViewDepartmentAdoptionDetail: false,
       allowDepartmentAdoptionPreview: false,
@@ -808,6 +838,64 @@ export default function TeamsPremium({
     dashboard.status === "success"
       ? dashboard.data
       : null;
+
+  const departmentLicenseInventory =
+    data !== null
+      ? mapPositiveDepartmentLicenseChart(data)
+      : null;
+
+  const teamsDepartmentItems =
+    departmentLicenseInventory?.items.filter(
+      (item) =>
+        item.teamsPremiumAssigned !== null &&
+        item.teamsPremiumAssigned > 0,
+    ) ?? [];
+
+  const departmentLicenseUnavailableReason =
+    departmentLicenseInventory?.unavailableReason ??
+    (
+      teamsDepartmentItems.length === 0
+        ? "No released positive Teams Premium department assignments are available."
+        : null
+    );
+
+  const departmentAssignmentRate =
+    mapDepartmentAssignmentRate(data);
+
+  const teamsPremiumToolIds = new Set(
+    (data?.licenseInventory ?? [])
+      .filter(
+        (item) =>
+          item.product_category === "teams_premium" &&
+          item.snapshot_date ===
+            departmentAssignmentRate.snapshotDate,
+      )
+      .map((item) => item.tool_id),
+  );
+
+  const teamsAssignmentItems =
+    departmentAssignmentRate.unavailableReason === null
+      ? departmentAssignmentRate.items.filter(
+          (item) =>
+            teamsPremiumToolIds.has(item.toolId) &&
+            item.assignmentPercent > 0,
+        )
+      : [];
+
+  const teamsAssignmentReport = {
+    items: teamsAssignmentItems,
+
+    snapshotDate:
+      departmentAssignmentRate.snapshotDate,
+
+    unavailableReason:
+      departmentAssignmentRate.unavailableReason ??
+      (
+        teamsAssignmentItems.length === 0
+          ? "No released positive Teams Premium department assignment rates are available."
+          : null
+      ),
+  };
 
   const inventory =
     data?.teamsPremiumInventory ?? null;
@@ -1161,17 +1249,85 @@ export default function TeamsPremium({
                 />
               </div>
 
-              {/* Chart 5 - Historical Allocation */}
+              {/* Chart 5 - Historical Allocation and Capacity */}
 
-              {/* Chart 6 - Historical Allocation Rate */}
+              <div className="
+                col-span-full w-full min-w-0
+              ">
+                <TeamsPremiumHistoricalAllocationChart
+                  report={
+                    licenseHistory.isSuccess
+                      ? licenseHistory.data.data
+                      : null
+                  }
+                  isLoading={licenseHistory.isLoading}
+                  unavailableReason={
+                    licenseHistory.isError
+                      ? "Historical license inventory could not be retrieved."
+                      : null
+                  }
+                />
+              </div>
 
-              {/* Chart 7 - Department Allocation */}
+              
 
-              {/* Chart 8 - Department Assignment Rate */}
+              {/* Dynamic Business Insights */}
+
+              <div className="
+                col-span-full w-full min-w-0
+              ">
+                <TeamsPremiumBusinessInsights
+                  products={mapTeamsPremiumProducts(data)}
+                  history={
+                    licenseHistory.isSuccess
+                      ? licenseHistory.data.data
+                      : null
+                  }
+                  isLoading={licenseHistory.isLoading}
+                />
+              </div>
+
+              {/* Chart 6 - Department Allocation */}
+
+              <div className="
+                col-span-full w-full min-w-0
+              ">
+                <DepartmentLicenseChart
+                  inventoryMode={true}
+                  productMode="teams_premium"
+                  data={teamsDepartmentItems}
+                  snapshotDate={
+                    departmentLicenseInventory?.snapshotDate ?? null
+                  }
+                  detailedInventory={false}
+                  isIllustrative={false}
+                  isLoading={false}
+                  unavailableReason={
+                    departmentLicenseUnavailableReason ??
+                    undefined
+                  }
+                />
+              </div>
+
+              {/* Chart 7 - Department Assignment Rate */}
+
+              <div className="
+                col-span-full w-full min-w-0
+              ">
+                <DepartmentAssignmentRateChart
+                  variant="teams_premium"
+                  report={teamsAssignmentReport}
+                  isLoading={false}
+                />
+              </div>
 
             </div>
 
           </div>
+          {/* Data Sources and Limitations */}
+
+          <TeamsPremiumDataLimitations />
+
 
         </>
 

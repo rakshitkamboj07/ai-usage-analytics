@@ -20,6 +20,7 @@ import type {
   AnalyticsEndpointResponses,
   DashboardOverview,
   DashboardTrends,
+  LicenseHistoryReport,
   DepartmentBreakdown,
   DepartmentLicenseBreakdown,
   UsageSummary,
@@ -52,7 +53,7 @@ type AnalyticsSchemaRegistry = {
     z.ZodType<AnalyticsEndpointResponses[Endpoint]>;
 };
 
-const responseSchemas: AnalyticsSchemaRegistry =
+const responseSchemas: Partial<AnalyticsSchemaRegistry> =
   analyticsResponseSchemas;
 
 /* =========================================
@@ -142,6 +143,13 @@ async function requestAnalytics<
 
   const schema = responseSchemas[endpoint];
 
+  if (!schema) {
+    throw invalidResponseError(
+      response.metadata.status,
+      response.metadata.requestId,
+    );
+  }
+
   const validation = schema.safeParse(
     response.data,
   );
@@ -210,6 +218,25 @@ async function getDashboardTrends(
 
    Standard backend privacy suppression
    remains enforced.
+   ========================================= */
+
+async function getLicenseHistory(
+  options: AnalyticsRequestOptions = {},
+): Promise<ApiResponse<LicenseHistoryReport>> {
+  return requestAnalytics(
+    "/dashboard/license-history",
+    {
+      signal: options.signal,
+
+      params: {
+        days: 90,
+      },
+    },
+  );
+}
+
+/* =========================================
+   Protected Department Usage
    ========================================= */
 
 async function getDepartmentBreakdown(
@@ -434,6 +461,8 @@ export const analyticsApi = Object.freeze({
   getDashboardOverview,
 
   getDashboardTrends,
+
+  getLicenseHistory,
 
   getDepartmentBreakdown,
 

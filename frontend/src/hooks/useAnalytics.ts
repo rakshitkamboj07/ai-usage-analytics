@@ -264,6 +264,32 @@ export function useDashboardOverview(
    SECTION 05 - Dashboard Trends Hook
    ========================================= */
 
+export function useLicenseHistory(
+  options: AnalyticsQueryOptions = {},
+) {
+  return useQuery({
+
+    queryKey: [
+      "analytics",
+      resolveCacheScope(options),
+      "license-history",
+      "teams_premium",
+      90,
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getLicenseHistory({
+        signal,
+      }),
+
+    enabled: isQueryEnabled(options),
+  });
+}
+
+/* =========================================
+   Dashboard Trends Hook
+   ========================================= */
+
 export function useDashboardTrends(
   options: AnalyticsQueryOptions = {},
 ) {

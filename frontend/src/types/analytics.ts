@@ -508,7 +508,50 @@ export interface RecommendationReport
    Paths are relative to /api/v1.
    ========================================= */
 
+/* =========================================
+   Historical Teams Premium License Inventory
+   ========================================= */
+
+export interface LicenseHistoryObservation {
+  readonly snapshot_date: string;
+
+  readonly enabled_seats: number;
+
+  readonly assigned_seats: number;
+
+  readonly available_seats: number;
+
+  readonly overallocated_seats: number;
+
+  readonly allocation_percent: number | null;
+
+  readonly product_count: number;
+}
+
+export interface LicenseHistoryReport {
+  readonly product_category: "teams_premium";
+
+  readonly requested_days: number;
+
+  readonly period_start: string | null;
+
+  readonly period_end: string | null;
+
+  readonly latest_snapshot_date: string | null;
+
+  readonly data_available: boolean;
+
+  readonly observations:
+    readonly LicenseHistoryObservation[];
+
+  readonly source_limitations:
+    readonly string[];
+}
+
 export interface AnalyticsEndpointResponses {
+  readonly "/dashboard/license-history":
+    LicenseHistoryReport;
+
   readonly "/dashboard/overview":
     DashboardOverview;
 
