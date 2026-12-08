@@ -1,4 +1,3 @@
-
 import {
   lazy,
   Suspense,
@@ -51,6 +50,14 @@ const CopilotPaid = lazy(
   () => import("../pages/copilot-paid/CopilotPaid"),
 );
 
+const UsersDepartments = lazy(
+  () => import("../pages/users-departments/UsersDepartments"),
+);
+
+const AppSurfaceUsage = lazy(
+  () => import("../pages/app-surface-usage/AppSurfaceUsage"),
+);
+
 const TeamsPremium = lazy(
   () => import("../pages/teams-premium/TeamsPremium"),
 );
@@ -59,11 +66,17 @@ const Recommendations = lazy(
   () => import("../pages/recommendations/Recommendations"),
 );
 
+/* =========================================
+   Implemented Application Routes
+   ========================================= */
+
 const implementedRoutes = new Set<string>([
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
+  APP_ROUTES.USERS_DEPARTMENTS,
+  APP_ROUTES.APP_SURFACE_USAGE,
 ]);
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
@@ -342,9 +355,7 @@ function ApplicationRoutes({
 
   const previewAccessEnabled =
     previewMode &&
-
     cacheScope !== null &&
-
     hasActivePreviewSession(cacheScope);
 
   /* =======================================
@@ -358,7 +369,6 @@ function ApplicationRoutes({
 
   const departmentAdoptionPreviewEnabled =
     previewAccessEnabled &&
-
     isDepartmentAdoptionPreviewEnabled();
 
   return (
@@ -499,6 +509,51 @@ function ApplicationRoutes({
             }
           />
 
+          {/* =================================
+              Users & Departments Analytics
+
+              Standard aggregate analytics only.
+              Existing session access preserved.
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.USERS_DEPARTMENTS}
+            element={
+              <LazyPage>
+                <UsersDepartments
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+          {/* =================================
+              App & Surface Usage Analytics
+
+              Observed application activity
+              and Copilot Chat prompt analytics.
+
+              Existing preview authorization
+              and session cache scope preserved.
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.APP_SURFACE_USAGE}
+            element={
+              <LazyPage>
+                <AppSurfaceUsage
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+          {/* =================================
+              Remaining Unimplemented Routes
+              ================================= */}
+
           {allNavigationItems
             .filter(
               (item) =>
@@ -519,6 +574,10 @@ function ApplicationRoutes({
                 }
               />
             ))}
+
+          {/* =================================
+              Fallback Route
+              ================================= */}
 
           <Route
             path="*"
@@ -643,7 +702,6 @@ function LocalPreviewApplication() {
 
   if (
     cacheScope === null ||
-
     !hasActivePreviewSession(cacheScope)
   ) {
     return (

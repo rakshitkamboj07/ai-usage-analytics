@@ -21,6 +21,127 @@ interface SidebarProps {
   onToggle: () => void;
 }
 
+const logoUrl =
+  `${import.meta.env.BASE_URL}images/infocepts-logo.png`;
+
+/* =========================================
+   Infocepts Branding
+   ========================================= */
+
+function CompanyLogo({
+  collapsed,
+}: {
+  collapsed: boolean;
+}) {
+  return (
+    <div
+      className="
+        flex h-20 shrink-0
+        items-center justify-center
+        border-b border-[#293241]
+        bg-[#0d1522]
+        px-3
+      "
+    >
+      <div
+        role="img"
+        aria-label="Infocepts Data & AI"
+        title="Infocepts Data & AI"
+        className={`
+          relative overflow-hidden
+          ${
+            collapsed
+              ? "h-10 w-10"
+              : "h-[52px] w-[210px]"
+          }
+        `}
+        style={{
+          backgroundColor: "#0d1522",
+        }}
+      >
+        {/* ================================
+            Colourful Infocepts Symbol
+            ================================ */}
+
+        <div
+          className={`
+            absolute inset-y-0 left-0
+            overflow-hidden
+            ${
+              collapsed
+                ? "w-full"
+                : "w-[25%]"
+            }
+          `}
+          style={{
+            mixBlendMode: "screen",
+          }}
+        >
+          <img
+            src={logoUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="
+              absolute left-0 top-1/2
+              h-auto max-w-none
+              -translate-y-1/2
+              select-none
+            "
+            style={{
+              width: collapsed
+                ? "184px"
+                : "210px",
+              filter:
+                "invert(1) hue-rotate(180deg)",
+            }}
+          />
+        </div>
+
+        {/* ================================
+            White Infocepts Company Name
+            ================================ */}
+
+        {!collapsed && (
+          <div
+            className="
+              absolute inset-y-0
+              left-[25%] right-0
+              overflow-hidden
+            "
+            style={{
+              mixBlendMode: "screen",
+            }}
+          >
+            <img
+              src={logoUrl}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="
+                absolute top-1/2
+                h-auto max-w-none
+                -translate-y-1/2
+                select-none
+              "
+              style={{
+                width: "210px",
+                left: "-52.5px",
+                filter:
+                  "grayscale(1) invert(1) brightness(1.3)",
+              }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* =========================================
+   Main Sidebar
+   ========================================= */
+
 export default function Sidebar({
   collapsed,
   onToggle,
@@ -52,34 +173,7 @@ export default function Sidebar({
           Company Branding
           ================================ */}
 
-      <div
-        className="
-          flex h-20 shrink-0 items-center
-          justify-center border-b
-          border-[#293241] px-3
-        "
-      >
-        {collapsed ? (
-          <span className="text-xl font-bold text-white">
-            I
-          </span>
-        ) : (
-          <div className="text-center">
-            <h1
-              className="
-                text-xl font-bold italic
-                tracking-wider text-white
-              "
-            >
-              INFOCEPTS
-            </h1>
-
-            <p className="text-xs text-slate-300">
-              Data & AI
-            </p>
-          </div>
-        )}
-      </div>
+      <CompanyLogo collapsed={collapsed} />
 
       {/* ================================
           Collapse / Expand Button
