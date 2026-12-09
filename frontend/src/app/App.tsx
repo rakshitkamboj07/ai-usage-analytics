@@ -59,11 +59,16 @@ const Recommendations = lazy(
   () => import("../pages/recommendations/Recommendations"),
 );
 
+const ExecutiveSummary = lazy(
+  () => import("../pages/executive-summary/ExecutiveSummary"),
+);
+
 const implementedRoutes = new Set<string>([
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
+  APP_ROUTES.EXECUTIVE_SUMMARY,
 ]);
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
@@ -485,6 +490,36 @@ function ApplicationRoutes({
           {/* =================================
               Recommendations
               ================================= */}
+
+          <Route
+            path={APP_ROUTES.EXECUTIVE_SUMMARY}
+            element={
+              <LazyPage>
+                <ExecutiveSummary
+                  access={{
+                    enabled:
+                      previewAccessEnabled,
+
+                    cacheScope:
+                      cacheScope ?? "disabled",
+
+                    canViewCosts: false,
+
+                    isAdmin: false,
+
+                    canViewDepartmentLicenseDetail:
+                      false,
+
+                    canViewDepartmentAdoptionDetail:
+                      false,
+
+                    allowDepartmentAdoptionPreview:
+                      false,
+                  }}
+                />
+              </LazyPage>
+            }
+          />
 
           <Route
             path={APP_ROUTES.RECOMMENDATIONS}

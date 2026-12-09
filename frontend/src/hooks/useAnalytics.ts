@@ -257,6 +257,25 @@ export function useDashboardOverview(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -283,6 +302,25 @@ export function useLicenseHistory(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -307,6 +345,25 @@ export function useDashboardTrends(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -331,6 +388,25 @@ export function useDepartmentBreakdown(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -497,6 +573,25 @@ export function useDepartmentLicenseBreakdown(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
