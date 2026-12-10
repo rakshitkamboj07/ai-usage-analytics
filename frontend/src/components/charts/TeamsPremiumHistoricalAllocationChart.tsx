@@ -749,7 +749,7 @@ export default function TeamsPremiumHistoricalAllocationChart({
                           name="Enabled Licenses"
                           stroke="#7C3AED"
                           strokeWidth={2.5}
-                          connectNulls={false}
+                          connectNulls={true}
                           isAnimationActive={
                             animationEnabled
                           }
@@ -771,7 +771,7 @@ export default function TeamsPremiumHistoricalAllocationChart({
                           name="Assigned Licenses"
                           stroke="#38BDF8"
                           strokeWidth={2.5}
-                          connectNulls={false}
+                          connectNulls={true}
                           isAnimationActive={
                             animationEnabled
                           }
@@ -797,7 +797,7 @@ export default function TeamsPremiumHistoricalAllocationChart({
                         name="Allocation Rate"
                         stroke="#0D9488"
                         strokeWidth={2.5}
-                        connectNulls={false}
+                        connectNulls={true}
                         isAnimationActive={
                           animationEnabled
                         }
@@ -849,11 +849,52 @@ export default function TeamsPremiumHistoricalAllocationChart({
 
             {missingSnapshots > 0 && (
 
-              <p>
-                {missingSnapshots} missing dates within
-                the displayed period. Gaps are not
-                estimated or treated as zero.
-              </p>
+              <div className="
+                mt-3 flex items-start gap-3
+                rounded-lg border border-blue-100
+                bg-blue-50/50 p-3
+              ">
+
+                <span
+                  aria-hidden="true"
+                  className="
+                    flex h-5 w-5 shrink-0
+                    items-center justify-center
+                    rounded-full border border-blue-500
+                    text-xs font-semibold text-blue-600
+                  "
+                >
+                  i
+                </span>
+
+                <div className="min-w-0">
+
+                  <h4 className="
+                    text-xs font-semibold
+                    text-blue-800
+                  ">
+                    Historical Data Availability
+                  </h4>
+
+                  <p className="
+                    mt-1 text-[11px]
+                    leading-relaxed text-slate-600
+                  ">
+                    {missingSnapshots}{" "}
+                    {missingSnapshots === 1
+                      ? "date within the displayed period has"
+                      : "dates within the displayed period have"}
+                    {" "}no recorded inventory snapshots.
+                    Chart lines connect available observations
+                    for visual continuity. Intermediate values
+                    are not verified daily observations.
+                    Missing values are not estimated
+                    or treated as zero.
+                  </p>
+
+                </div>
+
+              </div>
 
             )}
 
@@ -909,7 +950,7 @@ export default function TeamsPremiumHistoricalAllocationChart({
    - Uses validated backend inventory.
    - No mock or fabricated analytics.
    - Missing observations remain null.
-   - No interpolation across missing dates.
+   - Available observations are connected visually; missing values remain null.
    - Supports allocation above 100%.
    - Changes use actual recorded snapshots.
    - No employee-level information.
