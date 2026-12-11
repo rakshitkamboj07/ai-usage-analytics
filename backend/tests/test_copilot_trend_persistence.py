@@ -1046,3 +1046,50 @@ def test_application_persistence_remains_prohibited(
                 _replace_snapshot(db, records)
 
         assert count_records(db) == 0
+
+
+
+def test_unchanged_historical_snapshot_preserves_row_versions(
+    trend_engine,
+):
+
+    from sqlalchemy import text
+
+    def capture_versions(db):
+        return [
+            tuple(row)
+            for row in db.execute(
+                text(
+                    "SELECT id, xmin::text, ctid::text "
+                    "FROM copilot_usage_trend "
+                    "ORDER BY id"
+                )
+            ).all()
+        ]
+
+    with Session(bind=trend_engine) as db:
+
+        with db.begin():
+
+            first_count = _replace_snapshot(
+                db,
+                make_records(),
+            )
+
+            first_versions = capture_versions(db)
+
+            second_count = _replace_snapshot(
+                db,
+                make_records(),
+            )
+
+            second_versions = capture_versions(db)
+
+            assert first_count == 90
+            assert second_count == 90
+
+            assert len(first_versions) == 90
+
+            assert first_versions == second_versions, (
+                "Unchanged historical observations were rewritten."
+            )

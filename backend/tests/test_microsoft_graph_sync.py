@@ -1284,3 +1284,62 @@ def test_observed_application_other_periods(
             assert snapshot.observed_app_active_users is None
 
     _assert_no_individual_persistence(db_session)
+
+
+
+def test_unchanged_sync_preserves_row_versions(
+    db_session: Session,
+    graph_client: FakeMicrosoftGraphClient,
+) -> None:
+
+    from sqlalchemy import text
+
+    tables = (
+        "copilot_usage_aggregate",
+        "license_inventory",
+        "department_license_aggregate",
+        "department_adoption_detail",
+        "department_license_detail",
+    )
+
+    def capture_versions():
+        return {
+            table: [
+                tuple(row)
+                for row in db_session.execute(
+                    text(
+                        f"SELECT id, xmin::text, ctid::text "
+                        f"FROM {table} ORDER BY id"
+                    )
+                ).all()
+            ]
+            for table in tables
+        }
+
+    first_result = sync_microsoft_graph(
+        db_session,
+        graph_client,
+    )
+
+    first_versions = capture_versions()
+
+    assert first_versions["copilot_usage_aggregate"]
+    assert first_versions["license_inventory"]
+    assert first_versions["department_license_aggregate"]
+
+    # Close the read transaction before the next sync.
+    db_session.commit()
+
+    second_result = sync_microsoft_graph(
+        db_session,
+        graph_client,
+    )
+
+    second_versions = capture_versions()
+
+    assert first_result == second_result
+
+    for table in tables:
+        assert first_versions[table] == second_versions[table], (
+            f"Unchanged records were rewritten in {table}."
+        )
