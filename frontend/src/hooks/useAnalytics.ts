@@ -680,3 +680,75 @@ export function useRecommendations(
    Backend authorization and privacy
    enforcement remain authoritative.
    ========================================= */
+
+
+/* =========================================
+   Historical License Inventory Hook
+
+   Organization-level Teams Premium
+   license allocation snapshots.
+
+   Authentication and session-specific
+   cache isolation remain enforced.
+   ========================================= */
+
+export function useLicenseHistory(
+  days: number = 90,
+  options: AnalyticsQueryOptions = {},
+) {
+  const validDays =
+    Number.isInteger(days) &&
+    days >= 1 &&
+    days <= 90;
+
+  const enabled =
+    validDays &&
+    isQueryEnabled(options);
+
+  const cacheScope = enabled
+    ? resolveCacheScope(options)
+    : "disabled";
+
+  return useQuery({
+
+    queryKey: [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "license-history",
+      days,
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getLicenseHistory(
+        days,
+        {
+          signal,
+        },
+      ),
+
+    enabled,
+
+    staleTime: 0,
+
+    gcTime: 0,
+
+    retry: false,
+
+    retryOnMount: false,
+
+    placeholderData: undefined,
+
+    initialData: undefined,
+
+    refetchOnMount: "always",
+
+    refetchOnWindowFocus: true,
+
+    refetchOnReconnect: true,
+
+    refetchInterval: false,
+
+    refetchIntervalInBackground: false,
+  });
+}

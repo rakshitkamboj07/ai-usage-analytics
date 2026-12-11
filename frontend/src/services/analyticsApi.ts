@@ -19,6 +19,7 @@ import type {
   AnalyticsEndpoint,
   AnalyticsEndpointResponses,
   DashboardOverview,
+  LicenseHistoryReport,
   DashboardTrends,
   DepartmentBreakdown,
   DepartmentLicenseBreakdown,
@@ -168,6 +169,44 @@ async function requestAnalytics<
    Required role:
    Analytics.Reader or Analytics.Admin
    ========================================= */
+
+
+/* =========================================
+   Historical License Inventory
+
+   GET /api/v1/dashboard/license-history
+
+   Organization-level Teams Premium
+   inventory snapshots.
+
+   Authentication and runtime validation
+   remain centrally managed.
+   ========================================= */
+
+async function getLicenseHistory(
+  days: number = 90,
+  options: AnalyticsRequestOptions = {},
+): Promise<ApiResponse<LicenseHistoryReport>> {
+
+  if (
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > 90
+  ) {
+    throw invalidQueryError();
+  }
+
+  return requestAnalytics(
+    "/dashboard/license-history",
+    {
+      signal: options.signal,
+      params: {
+        days,
+      },
+    },
+  );
+}
+
 
 async function getDashboardOverview(
   options: AnalyticsRequestOptions = {},
@@ -431,6 +470,8 @@ async function getRecommendations(
    ========================================= */
 
 export const analyticsApi = Object.freeze({
+  getLicenseHistory,
+
   getDashboardOverview,
 
   getDashboardTrends,

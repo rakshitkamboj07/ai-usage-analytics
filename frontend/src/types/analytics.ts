@@ -37,6 +37,19 @@ export type ApplicationActiveUsers = Readonly<
   Record<string, NullableNumber>
 >;
 
+/**
+ * Microsoft Graph organization-level D90 summary.
+ * Missing or privacy-suppressed counts remain null.
+ */
+export type SummaryApplicationKey =
+  | "copilot_chat"
+  | "copilot_chat_work"
+  | "edge_copilot";
+
+export type SummaryApplicationActiveUsers = Readonly<
+  Partial<Record<SummaryApplicationKey, NullableNumber>>
+>;
+
 export interface SourceLimitations {
   readonly source_limitations: readonly string[];
 }
@@ -84,6 +97,12 @@ export interface DashboardOverview
   readonly app_active_users: ApplicationActiveUsers;
 
   readonly observed_app_active_users: ApplicationActiveUsers;
+
+  /**
+   * Approved Microsoft Graph application summary counts.
+   * Kept separate from observed application activity.
+   */
+  readonly summary_app_active_users?: SummaryApplicationActiveUsers;
 
   readonly license_utilization:
     readonly LicenseUtilization[];
@@ -509,6 +528,10 @@ export interface RecommendationReport
    ========================================= */
 
 export interface AnalyticsEndpointResponses {
+
+  readonly "/dashboard/license-history":
+    LicenseHistoryReport;
+
   readonly "/dashboard/overview":
     DashboardOverview;
 
@@ -597,3 +620,46 @@ export type AnalyticsEndpointResponse<
    Backend authorization and privacy
    approval remain authoritative.
    ========================================= */
+
+
+/* =========================================
+   Historical License Inventory
+
+   Organization-level Teams Premium snapshots.
+   License allocation is not employee activity.
+   ========================================= */
+
+export interface LicenseHistoryObservation {
+  readonly snapshot_date: IsoDate;
+
+  readonly enabled_seats: number;
+
+  readonly assigned_seats: number;
+
+  readonly available_seats: number;
+
+  readonly overallocated_seats: number;
+
+  readonly allocation_percent: NullableNumber;
+
+  readonly product_count: number;
+}
+
+export interface LicenseHistoryReport
+  extends SourceLimitations {
+
+  readonly product_category: "teams_premium";
+
+  readonly requested_days: number;
+
+  readonly period_start: NullableDate;
+
+  readonly period_end: NullableDate;
+
+  readonly latest_snapshot_date: NullableDate;
+
+  readonly data_available: boolean;
+
+  readonly observations:
+    readonly LicenseHistoryObservation[];
+}

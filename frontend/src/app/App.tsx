@@ -38,6 +38,7 @@ import {
   clearPreviewSession,
 } from "../services/previewSession";
 
+
 /* =========================================
    Lazy Loaded Pages
    ========================================= */
@@ -66,6 +67,31 @@ const Recommendations = lazy(
   () => import("../pages/recommendations/Recommendations"),
 );
 
+
+/* =========================================
+   Adoption & Engagement Page
+   ========================================= */
+
+const AdoptionEngagement = lazy(
+  () =>
+    import(
+      "../pages/adoption-engagement/AdoptionEngagement"
+    ),
+);
+
+
+/* =========================================
+   License Utilization Page
+   ========================================= */
+
+const LicenseUtilization = lazy(
+  () =>
+    import(
+      "../pages/license-utilization/LicenseUtilization"
+    ),
+);
+
+
 /* =========================================
    Implemented Application Routes
    ========================================= */
@@ -77,9 +103,12 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.RECOMMENDATIONS,
   APP_ROUTES.USERS_DEPARTMENTS,
   APP_ROUTES.APP_SURFACE_USAGE,
+  APP_ROUTES.ADOPTION_ENGAGEMENT,
+  APP_ROUTES.LICENSE_UTILIZATION,
 ]);
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
+
 
 /* =========================================
    Page Loading
@@ -115,6 +144,7 @@ function PageLoading() {
   );
 }
 
+
 function LazyPage({
   children,
 }: {
@@ -126,6 +156,7 @@ function LazyPage({
     </Suspense>
   );
 }
+
 
 /* =========================================
    Unavailable Features
@@ -164,6 +195,7 @@ function ComingSoon({
   );
 }
 
+
 function PreviewUnavailable() {
   return (
     <ComingSoon
@@ -176,6 +208,7 @@ function PreviewUnavailable() {
   );
 }
 
+
 /* =========================================
    Local Preview Session Screen
    ========================================= */
@@ -185,15 +218,18 @@ function PreviewSessionScreen({
 }: {
   readonly onConnect: (token: string) => void;
 }) {
+
   const tokenInputRef =
     useRef<HTMLInputElement>(null);
 
   const [error, setError] =
     useState<string | null>(null);
 
+
   function handleSubmit(
     event: FormEvent<HTMLFormElement>,
   ) {
+
     event.preventDefault();
 
     const input = tokenInputRef.current;
@@ -203,17 +239,23 @@ function PreviewSessionScreen({
     }
 
     try {
+
       setError(null);
 
       onConnect(input.value);
+
     } catch {
+
       setError(
         "Invalid session token. Copy the current token from the local backend terminal.",
       );
+
     } finally {
+
       input.value = "";
     }
   }
+
 
   return (
     <main
@@ -229,6 +271,7 @@ function PreviewSessionScreen({
           bg-white p-8 shadow-sm
         "
       >
+
         <div
           className="
             mb-5 inline-flex rounded-lg
@@ -262,7 +305,9 @@ function PreviewSessionScreen({
           onSubmit={handleSubmit}
           className="mt-6 space-y-4"
         >
+
           <div>
+
             <label
               htmlFor="preview-token"
               className="
@@ -290,6 +335,7 @@ function PreviewSessionScreen({
                 focus:ring-2 focus:ring-teal-100
               "
             />
+
           </div>
 
           {error && (
@@ -314,6 +360,7 @@ function PreviewSessionScreen({
           >
             Open Analytics Dashboard
           </button>
+
         </form>
 
         <p
@@ -326,16 +373,19 @@ function PreviewSessionScreen({
           retained in browser memory and the
           frontend session expires after 30 minutes.
         </p>
+
       </section>
     </main>
   );
 }
+
 
 /* =========================================
    Application Routes
    ========================================= */
 
 interface ApplicationRoutesProps {
+
   readonly previewMode: boolean;
 
   readonly cacheScope: string | null;
@@ -343,11 +393,13 @@ interface ApplicationRoutesProps {
   readonly onEndSession?: () => void;
 }
 
+
 function ApplicationRoutes({
   previewMode,
   cacheScope,
   onEndSession,
 }: ApplicationRoutesProps) {
+
 
   /* =======================================
      Validate Local Preview Access
@@ -357,6 +409,7 @@ function ApplicationRoutes({
     previewMode &&
     cacheScope !== null &&
     hasActivePreviewSession(cacheScope);
+
 
   /* =======================================
      Restricted Adoption Preview
@@ -371,9 +424,12 @@ function ApplicationRoutes({
     previewAccessEnabled &&
     isDepartmentAdoptionPreviewEnabled();
 
+
   return (
     <BrowserRouter>
+
       <Routes>
+
         <Route
           element={
             <DashboardLayout
@@ -383,6 +439,7 @@ function ApplicationRoutes({
             />
           }
         >
+
           <Route
             index
             element={
@@ -392,6 +449,7 @@ function ApplicationRoutes({
               />
             }
           />
+
 
           {/* =================================
               Overview Dashboard
@@ -420,6 +478,7 @@ function ApplicationRoutes({
               </LazyPage>
             }
           />
+
 
           {/* =================================
               Paid Copilot Dashboard
@@ -458,6 +517,7 @@ function ApplicationRoutes({
             }
           />
 
+
           {/* =================================
               Teams Premium
               ================================= */}
@@ -492,6 +552,34 @@ function ApplicationRoutes({
             }
           />
 
+
+          {/* =================================
+              Adoption & Engagement Analytics
+
+              Uses approved organization-level
+              Copilot overview and historical
+              trend analytics.
+
+              Existing preview authorization
+              and session cache scope preserved.
+
+              Restricted department analytics
+              remain disabled inside the page.
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.ADOPTION_ENGAGEMENT}
+            element={
+              <LazyPage>
+                <AdoptionEngagement
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+
           {/* =================================
               Recommendations
               ================================= */}
@@ -508,6 +596,7 @@ function ApplicationRoutes({
               )
             }
           />
+
 
           {/* =================================
               Users & Departments Analytics
@@ -527,6 +616,7 @@ function ApplicationRoutes({
               </LazyPage>
             }
           />
+
 
           {/* =================================
               App & Surface Usage Analytics
@@ -549,6 +639,45 @@ function ApplicationRoutes({
               </LazyPage>
             }
           />
+
+
+          {/* =================================
+              License Utilization Analytics
+
+              Organization-level license inventory,
+              historical license allocation and
+              authorized department-level analytics.
+
+              Includes:
+              - License KPI Cards
+              - Product License Intelligence
+              - Interactive License Capacity Map
+              - License Health Monitor
+              - Historical License Utilization
+              - License Allocation Overview
+              - Department License Matrix
+              - Detailed License Inventory
+              - License Intelligence & Action Center
+
+              Existing preview authorization
+              and session cache scope preserved.
+
+              No restricted administrator access
+              is granted by this route.
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.LICENSE_UTILIZATION}
+            element={
+              <LazyPage>
+                <LicenseUtilization
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
 
           {/* =================================
               Remaining Unimplemented Routes
@@ -575,6 +704,7 @@ function ApplicationRoutes({
               />
             ))}
 
+
           {/* =================================
               Fallback Route
               ================================= */}
@@ -588,23 +718,30 @@ function ApplicationRoutes({
               />
             }
           />
+
         </Route>
+
       </Routes>
+
     </BrowserRouter>
   );
 }
+
 
 /* =========================================
    Local Preview Application
    ========================================= */
 
 function LocalPreviewApplication() {
+
   const queryClient = useQueryClient();
 
   const [cacheScope, setCacheScope] =
     useState<string | null>(null);
 
+
   function handleConnect(token: string) {
+
     const scope =
       startPreviewSession(token);
 
@@ -615,7 +752,9 @@ function LocalPreviewApplication() {
     setCacheScope(scope);
   }
 
+
   function handleDisconnect() {
+
     clearPreviewSession();
 
     setCacheScope(null);
@@ -625,6 +764,7 @@ function LocalPreviewApplication() {
     queryClient.clear();
   }
 
+
   /* =======================================
      Preview Session Expiration
 
@@ -633,13 +773,16 @@ function LocalPreviewApplication() {
      ======================================= */
 
   useEffect(() => {
+
     if (cacheScope === null) {
       return;
     }
 
     const activeScope = cacheScope;
 
+
     function endSession() {
+
       clearPreviewSession();
 
       setCacheScope(null);
@@ -649,7 +792,9 @@ function LocalPreviewApplication() {
       queryClient.clear();
     }
 
+
     function verifySession() {
+
       if (
         !hasActivePreviewSession(
           activeScope,
@@ -659,11 +804,13 @@ function LocalPreviewApplication() {
       }
     }
 
+
     const timeoutId =
       window.setTimeout(
         endSession,
         SESSION_DURATION_MS,
       );
+
 
     const intervalId =
       window.setInterval(
@@ -671,19 +818,24 @@ function LocalPreviewApplication() {
         1000,
       );
 
+
     window.addEventListener(
       "focus",
       verifySession,
     );
+
 
     document.addEventListener(
       "visibilitychange",
       verifySession,
     );
 
+
     verifySession();
 
+
     return () => {
+
       window.clearTimeout(timeoutId);
 
       window.clearInterval(intervalId);
@@ -698,7 +850,9 @@ function LocalPreviewApplication() {
         verifySession,
       );
     };
+
   }, [cacheScope, queryClient]);
+
 
   if (
     cacheScope === null ||
@@ -711,32 +865,39 @@ function LocalPreviewApplication() {
     );
   }
 
+
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
+
       <ApplicationRoutes
         previewMode={true}
         cacheScope={cacheScope}
         onEndSession={handleDisconnect}
       />
+
     </div>
   );
 }
+
 
 /* =========================================
    Application Entry
    ========================================= */
 
 export default function App() {
+
   if (isPreviewEnabled()) {
     return <LocalPreviewApplication />;
   }
 
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
+
       <ApplicationRoutes
         previewMode={false}
         cacheScope={null}
       />
+
     </div>
   );
 }

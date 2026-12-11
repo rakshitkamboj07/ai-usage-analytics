@@ -79,6 +79,12 @@ export interface ApplicationBreakdownItem {
 
   readonly observedActiveUsers: NullableCount;
 
+  /**
+   * Separately approved Microsoft Graph summary count.
+   * Must not replace privacy-suppressed observed activity.
+   */
+  readonly summaryActiveUsers?: NullableCount;
+
   readonly color: string;
 
   readonly category:

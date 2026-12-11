@@ -109,6 +109,15 @@ class Settings(BaseSettings):
 
     PRIVACY_OBSERVED_APPLICATION_RELEASE_APPROVED: bool = False
 
+    # Microsoft Graph D90 Application Summary Controls
+
+    PRIVACY_SUMMARY_APPLICATION_POLICY_APPROVED: bool = False
+
+    PRIVACY_SUMMARY_APPLICATION_PERSISTENCE_APPROVED: bool = False
+
+    PRIVACY_SUMMARY_APPLICATION_RELEASE_APPROVED: bool = False
+
+
     PRIVACY_MAX_SINGLE_CONTRIBUTOR_PERCENT: int = Field(
         default=50,
         ge=1,
@@ -486,6 +495,48 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Historical application release requires "
                     "historical release and application "
+                    "persistence approvals."
+                )
+
+        return self
+
+
+
+    @model_validator(mode="after")
+    def validate_summary_application_configuration(
+        self,
+    ) -> "Settings":
+
+        if self.PRIVACY_SUMMARY_APPLICATION_POLICY_APPROVED:
+            if not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED:
+                raise ValueError(
+                    "Application summary policy requires "
+                    "general live data approval."
+                )
+
+        if self.PRIVACY_SUMMARY_APPLICATION_PERSISTENCE_APPROVED:
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_SUMMARY_APPLICATION_POLICY_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Application summary persistence requires "
+                    "live data and summary policy approvals."
+                )
+
+        if self.PRIVACY_SUMMARY_APPLICATION_RELEASE_APPROVED:
+            required_controls = (
+                self.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+                self.PRIVACY_SUMMARY_APPLICATION_POLICY_APPROVED,
+                self.PRIVACY_SUMMARY_APPLICATION_PERSISTENCE_APPROVED,
+            )
+
+            if not all(required_controls):
+                raise ValueError(
+                    "Application summary release requires "
+                    "live data, summary policy and "
                     "persistence approvals."
                 )
 

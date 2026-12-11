@@ -258,6 +258,12 @@ def get_dashboard_overview(
         prompts_chat_web=aggregate.prompts_chat_web,
         total_active_days=aggregate.total_active_days,
         app_active_users=aggregate.app_active_users,
+
+        # Summary counts remain unavailable until population
+        # compatibility and combined disclosure validation
+        # are implemented and approved.
+        summary_app_active_users={},
+
         observed_app_active_users=(
             aggregate.observed_app_active_users or {}
             if (

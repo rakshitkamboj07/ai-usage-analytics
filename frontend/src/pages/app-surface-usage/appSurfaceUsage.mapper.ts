@@ -180,6 +180,11 @@ export function mapApplicationBreakdown(
       ? overview?.observed_app_active_users ?? {}
       : {};
 
+  const summaryApplicationUsers =
+    dataAvailable && overview?.period_code === "D90"
+      ? overview.summary_app_active_users ?? {}
+      : {};
+
   const breakdown = APPLICATION_DEFINITIONS.map(
     (application): ApplicationBreakdownItem => {
       const observedActiveUsers = validateCount(
@@ -187,6 +192,17 @@ export function mapApplicationBreakdown(
           application.applicationId
         ],
       );
+
+      const applicationId = application.applicationId;
+
+      const summaryActiveUsers =
+        applicationId === "copilot_chat" ||
+        applicationId === "copilot_chat_work" ||
+        applicationId === "edge_copilot"
+          ? validateCount(
+              summaryApplicationUsers[applicationId],
+            )
+          : null;
 
       return {
         applicationId:
@@ -205,6 +221,8 @@ export function mapApplicationBreakdown(
           application.category,
 
         observedActiveUsers,
+
+        summaryActiveUsers,
 
         status:
           observedActiveUsers !== null

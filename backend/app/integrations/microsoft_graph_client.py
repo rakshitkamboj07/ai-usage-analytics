@@ -173,6 +173,26 @@ class MicrosoftGraphClient:
 
         return self._get_report_csv(endpoint)
 
+    def get_copilot_usage_summary(
+        self,
+        period: str = "D90",
+    ) -> list[dict[str, str]]:
+
+        """Retrieve organization-level Copilot user counts."""
+
+        if period != "D90":
+            raise ValueError(
+                "Unsupported Copilot summary report period."
+            )
+
+        endpoint = (
+            "/copilot/reports/"
+            "getMicrosoft365CopilotUserCountSummary"
+            f"(period='{period}',version='v2')"
+        )
+
+        return self._get_report_csv(endpoint)
+
     def get_teams_user_activity_report(
         self,
         period: str = "D90",

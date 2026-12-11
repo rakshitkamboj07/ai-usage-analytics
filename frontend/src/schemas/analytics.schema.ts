@@ -93,6 +93,31 @@ const applicationActiveUsersSchema = z.record(
   nullableIntegerSchema,
 );
 
+/**
+ * Microsoft Graph organization-level D90
+ * application summary counts.
+ *
+ * Missing and privacy-suppressed values
+ * remain null. Backend release controls
+ * remain authoritative.
+ */
+const summaryApplicationCountSchema =
+  nonNegativeIntegerSchema
+    .max(2_147_483_647)
+    .nullable();
+
+export const summaryApplicationActiveUsersSchema =
+  z.strictObject({
+    copilot_chat:
+      summaryApplicationCountSchema.optional(),
+
+    copilot_chat_work:
+      summaryApplicationCountSchema.optional(),
+
+    edge_copilot:
+      summaryApplicationCountSchema.optional(),
+  });
+
 /* =========================================
    SECTION 02 - Dashboard Overview
    ========================================= */
@@ -140,6 +165,9 @@ export const dashboardOverviewSchema =
 
     observed_app_active_users:
       applicationActiveUsersSchema.default({}),
+
+    summary_app_active_users:
+      summaryApplicationActiveUsersSchema.default({}),
 
     license_utilization: z.array(
       licenseUtilizationSchema,
@@ -1541,10 +1569,292 @@ export const recommendationReportSchema =
    response validators.
    ========================================= */
 
+
+/* =========================================
+   Historical License Inventory Validation
+
+   Organization-level Teams Premium snapshots.
+   Missing observations remain unavailable.
+   ========================================= */
+
+export const licenseHistoryObservationSchema =
+  z.strictObject({
+
+    snapshot_date: isoDateSchema,
+
+    enabled_seats:
+      nonNegativeIntegerSchema.max(
+        Number.MAX_SAFE_INTEGER,
+      ),
+
+    assigned_seats:
+      nonNegativeIntegerSchema.max(
+        Number.MAX_SAFE_INTEGER,
+      ),
+
+    available_seats:
+      nonNegativeIntegerSchema.max(
+        Number.MAX_SAFE_INTEGER,
+      ),
+
+    overallocated_seats:
+      nonNegativeIntegerSchema.max(
+        Number.MAX_SAFE_INTEGER,
+      ),
+
+    allocation_percent:
+      z.number().finite().nonnegative().nullable(),
+
+    product_count:
+      positiveIntegerSchema.max(2_147_483_647),
+
+  }).superRefine((record, context) => {
+
+    const reject = (
+      message: string,
+      path: string[],
+    ) => {
+      context.addIssue({
+        code: "custom",
+        message,
+        path,
+      });
+    };
+
+    if (
+      record.available_seats >
+      record.enabled_seats
+    ) {
+      reject(
+        "Available seats exceed enabled seats.",
+        ["available_seats"],
+      );
+    }
+
+    if (
+      record.overallocated_seats >
+      record.assigned_seats
+    ) {
+      reject(
+        "Overallocated seats exceed assigned seats.",
+        ["overallocated_seats"],
+      );
+    }
+
+    if (
+      record.assigned_seats -
+        record.overallocated_seats !==
+      record.enabled_seats -
+        record.available_seats
+    ) {
+      reject(
+        "License inventory counts do not reconcile.",
+        ["assigned_seats"],
+      );
+    }
+
+    if (record.enabled_seats === 0) {
+
+      if (record.allocation_percent !== null) {
+        reject(
+          "Zero capacity requires a null allocation rate.",
+          ["allocation_percent"],
+        );
+      }
+
+      return;
+    }
+
+    const expectedPercentage =
+      record.assigned_seats /
+      record.enabled_seats * 100;
+
+    if (
+      record.allocation_percent === null ||
+      Math.abs(
+        record.allocation_percent -
+        expectedPercentage
+      ) > 0.005001
+    ) {
+      reject(
+        "Allocation percentage is inconsistent.",
+        ["allocation_percent"],
+      );
+    }
+  });
+
+
+export const licenseHistoryReportSchema =
+  z.strictObject({
+
+    product_category:
+      z.literal("teams_premium"),
+
+    requested_days:
+      z.number().int().min(1).max(90),
+
+    period_start: nullableDateSchema,
+
+    period_end: nullableDateSchema,
+
+    latest_snapshot_date: nullableDateSchema,
+
+    data_available: z.boolean(),
+
+    observations:
+      z.array(
+        licenseHistoryObservationSchema,
+      ).max(90),
+
+    source_limitations:
+      sourceLimitationsSchema,
+
+  }).superRefine((report, context) => {
+
+    const reject = (
+      message: string,
+      path: (string | number)[],
+    ) => {
+      context.addIssue({
+        code: "custom",
+        message,
+        path,
+      });
+    };
+
+    const {
+      data_available,
+      observations,
+      period_start,
+      period_end,
+      latest_snapshot_date,
+      requested_days,
+    } = report;
+
+    if (!data_available) {
+
+      if (observations.length !== 0) {
+        reject(
+          "Unavailable history cannot contain observations.",
+          ["observations"],
+        );
+      }
+
+      if (
+        period_start !== null ||
+        period_end !== null ||
+        latest_snapshot_date !== null
+      ) {
+        reject(
+          "Unavailable history cannot contain snapshot dates.",
+          ["latest_snapshot_date"],
+        );
+      }
+
+      return;
+    }
+
+    if (observations.length === 0) {
+      reject(
+        "Available history requires observations.",
+        ["observations"],
+      );
+
+      return;
+    }
+
+    if (
+      period_start === null ||
+      period_end === null ||
+      latest_snapshot_date === null
+    ) {
+      reject(
+        "Historical reporting dates are required.",
+        ["period_start"],
+      );
+
+      return;
+    }
+
+    const dates = observations.map(
+      (record) => record.snapshot_date,
+    );
+
+    for (
+      let index = 1;
+      index < dates.length;
+      index += 1
+    ) {
+      const previous = dates[index - 1];
+      const current = dates[index];
+
+      if (
+        previous !== undefined &&
+        current !== undefined &&
+        current <= previous
+      ) {
+        reject(
+          "Historical dates must be unique and ascending.",
+          ["observations", index, "snapshot_date"],
+        );
+      }
+    }
+
+    if (dates[0] !== period_start) {
+      reject(
+        "First observation must match the period start.",
+        ["period_start"],
+      );
+    }
+
+    const lastDate = dates[dates.length - 1];
+
+    if (lastDate !== period_end) {
+      reject(
+        "Last observation must match the period end.",
+        ["period_end"],
+      );
+    }
+
+    if (latest_snapshot_date !== lastDate) {
+      reject(
+        "Latest snapshot date is inconsistent.",
+        ["latest_snapshot_date"],
+      );
+    }
+
+    const startTimestamp = Date.parse(
+      `${period_start}T00:00:00Z`,
+    );
+
+    const endTimestamp = Date.parse(
+      `${period_end}T00:00:00Z`,
+    );
+
+    const reportingDays =
+      (endTimestamp - startTimestamp) /
+      86_400_000 + 1;
+
+    if (
+      !Number.isFinite(reportingDays) ||
+      reportingDays < 1 ||
+      reportingDays > requested_days
+    ) {
+      reject(
+        "Historical observations exceed the reporting window.",
+        ["period_end"],
+      );
+    }
+  });
+
+
 export const analyticsResponseSchemas =
   Object.freeze({
     "/dashboard/overview":
       dashboardOverviewSchema,
+
+    "/dashboard/license-history":
+      licenseHistoryReportSchema,
 
     "/dashboard/trends":
       dashboardTrendsSchema,
