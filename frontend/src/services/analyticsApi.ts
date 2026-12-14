@@ -1,3 +1,8 @@
+import type {
+  SeatOptimizationHistoryReport,
+  SeatHistoryDays,
+} from "../pages/seat-optimization/seatOptimizationHistory.types";
+
 
 import { z } from "zod";
 
@@ -220,8 +225,24 @@ async function getDashboardTrends(
    remains enforced.
    ========================================= */
 
+async function getSeatOptimizationHistory(
+  options: AnalyticsRequestOptions = {},
+  days: SeatHistoryDays = 90,
+): Promise<ApiResponse<SeatOptimizationHistoryReport>> {
+  return requestAnalytics(
+    "/dashboard/seat-optimization/history",
+    {
+      signal: options.signal,
+      params: {
+        days,
+      },
+    },
+  );
+}
+
 async function getLicenseHistory(
   options: AnalyticsRequestOptions = {},
+  days: number = 90,
 ): Promise<ApiResponse<LicenseHistoryReport>> {
   return requestAnalytics(
     "/dashboard/license-history",
@@ -229,7 +250,7 @@ async function getLicenseHistory(
       signal: options.signal,
 
       params: {
-        days: 90,
+        days,
       },
     },
   );
@@ -463,6 +484,8 @@ export const analyticsApi = Object.freeze({
   getDashboardTrends,
 
   getLicenseHistory,
+
+  getSeatOptimizationHistory,
 
   getDepartmentBreakdown,
 

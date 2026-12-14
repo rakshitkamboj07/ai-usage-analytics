@@ -63,12 +63,37 @@ const ExecutiveSummary = lazy(
   () => import("../pages/executive-summary/ExecutiveSummary"),
 );
 
+const UsersDepartments = lazy(
+  () => import("../pages/users-departments/UsersDepartments"),
+);
+
+const AppSurfaceUsage = lazy(
+  () => import("../pages/app-surface-usage/AppSurfaceUsage"),
+);
+
+const AdoptionEngagement = lazy(
+  () => import("../pages/adoption-engagement/AdoptionEngagement"),
+);
+
+const LicenseUtilization = lazy(
+  () => import("../pages/license-utilization/LicenseUtilization"),
+);
+
+const SeatOptimization = lazy(
+  () => import("../pages/seat-optimization/SeatOptimization"),
+);
+
 const implementedRoutes = new Set<string>([
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
   APP_ROUTES.EXECUTIVE_SUMMARY,
+  APP_ROUTES.SEAT_OPTIMIZATION,
+  APP_ROUTES.USERS_DEPARTMENTS,
+  APP_ROUTES.APP_SURFACE_USAGE,
+  APP_ROUTES.ADOPTION_ENGAGEMENT,
+  APP_ROUTES.LICENSE_UTILIZATION,
 ]);
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
@@ -531,6 +556,68 @@ function ApplicationRoutes({
                   <Recommendations />
                 </LazyPage>
               )
+            }
+          />
+
+
+          <Route
+            path={APP_ROUTES.USERS_DEPARTMENTS}
+            element={
+              <LazyPage>
+                <UsersDepartments
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path={APP_ROUTES.APP_SURFACE_USAGE}
+            element={
+              <LazyPage>
+                <AppSurfaceUsage
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path={APP_ROUTES.ADOPTION_ENGAGEMENT}
+            element={
+              <LazyPage>
+                <AdoptionEngagement
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path={APP_ROUTES.LICENSE_UTILIZATION}
+            element={
+              <LazyPage>
+                <LicenseUtilization
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path={APP_ROUTES.SEAT_OPTIMIZATION}
+            element={
+              <LazyPage>
+                <SeatOptimization
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                  canViewCosts={false}
+                />
+              </LazyPage>
             }
           />
 

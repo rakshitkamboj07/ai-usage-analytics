@@ -343,6 +343,34 @@ def dashboard_trends(
     return get_dashboard_trends(db)
 
 
+from app.schemas.seat_optimization_history import (
+    SeatOptimizationHistoryReport,
+)
+
+from app.services.seat_optimization_history import (
+    get_seat_optimization_history,
+)
+
+
+@app.get(
+    "/api/v1/dashboard/seat-optimization/history",
+    response_model=SeatOptimizationHistoryReport,
+    dependencies=[Depends(require_preview_access)],
+)
+def dashboard_seat_optimization_history(
+    response: Response,
+    days: int = Query(default=90, ge=1, le=90),
+    db: Session = Depends(get_db),
+) -> SeatOptimizationHistoryReport:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_seat_optimization_history(
+        db,
+        days=days,
+    )
+
+
 @app.get(
     "/api/v1/dashboard/license-history",
     response_model=LicenseHistoryReport,

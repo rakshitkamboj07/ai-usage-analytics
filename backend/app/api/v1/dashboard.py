@@ -138,6 +138,37 @@ def dashboard_trends(
 # =========================================
 
 
+from app.schemas.seat_optimization_history import (
+    SeatOptimizationHistoryReport,
+)
+
+from app.services.seat_optimization_history import (
+    get_seat_optimization_history,
+)
+
+
+@router.get(
+    "/seat-optimization/history",
+    response_model=SeatOptimizationHistoryReport,
+)
+def dashboard_seat_optimization_history(
+    response: Response,
+    days: int = Query(
+        default=90,
+        ge=1,
+        le=90,
+    ),
+    db: Session = Depends(get_db),
+) -> SeatOptimizationHistoryReport:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_seat_optimization_history(
+        db,
+        days=days,
+    )
+
+
 @router.get(
     "/license-history",
     response_model=LicenseHistoryReport,

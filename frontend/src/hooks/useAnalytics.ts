@@ -1,3 +1,7 @@
+import type {
+  SeatHistoryDays,
+} from "../pages/seat-optimization/seatOptimizationHistory.types";
+
 
 import {
   useQuery,
@@ -283,8 +287,78 @@ export function useDashboardOverview(
    SECTION 05 - Dashboard Trends Hook
    ========================================= */
 
+/* =========================================
+   Seat Optimization Historical Inventory
+   ========================================= */
+
+export function useSeatOptimizationHistory(
+  options: AnalyticsQueryOptions = {},
+  days: SeatHistoryDays = 30,
+) {
+
+  const validDays =
+    days === 7 ||
+    days === 30 ||
+    days === 60 ||
+    days === 90;
+
+  const enabled =
+    validDays && isQueryEnabled(options);
+
+  return useQuery({
+
+    queryKey: [
+      "analytics",
+      enabled
+        ? resolveCacheScope(options)
+        : "disabled",
+      "seat-optimization-history",
+      days,
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getSeatOptimizationHistory(
+        { signal },
+        days,
+      ),
+
+    enabled,
+
+    staleTime: 5 * 60 * 1000,
+
+    gcTime: 0,
+
+    retry: false,
+
+    retryOnMount: false,
+
+    placeholderData: undefined,
+
+    refetchInterval: (query) =>
+      validDays &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      validDays &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      validDays &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+  });
+}
+
+
 export function useLicenseHistory(
   options: AnalyticsQueryOptions = {},
+  days: number = 90,
 ) {
   return useQuery({
 
@@ -293,15 +367,20 @@ export function useLicenseHistory(
       resolveCacheScope(options),
       "license-history",
       "teams_premium",
-      90,
+      days,
     ] as const,
 
     queryFn: ({ signal }) =>
-      analyticsApi.getLicenseHistory({
-        signal,
-      }),
+      analyticsApi.getLicenseHistory(
+        { signal },
+        days,
+      ),
 
-    enabled: isQueryEnabled(options),
+    enabled:
+      Number.isInteger(days) &&
+      days >= 1 &&
+      days <= 90 &&
+      isQueryEnabled(options),
 
     // Automatic refresh for standard aggregate analytics.
     staleTime: 5 * 60 * 1000,

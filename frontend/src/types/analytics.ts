@@ -1,3 +1,7 @@
+import type {
+  SeatOptimizationHistoryReport,
+} from "../pages/seat-optimization/seatOptimizationHistory.types";
+
 
 /* =========================================
    AI Usage Pulse - Analytics API Contracts
@@ -35,6 +39,15 @@ export type SupportedReportingPeriod = "D90";
 
 export type ApplicationActiveUsers = Readonly<
   Record<string, NullableNumber>
+>;
+
+export type SummaryApplicationKey =
+  | "copilot_chat"
+  | "copilot_chat_work"
+  | "edge_copilot";
+
+export type SummaryApplicationActiveUsers = Readonly<
+  Partial<Record<SummaryApplicationKey, NullableNumber>>
 >;
 
 export interface SourceLimitations {
@@ -84,6 +97,10 @@ export interface DashboardOverview
   readonly app_active_users: ApplicationActiveUsers;
 
   readonly observed_app_active_users: ApplicationActiveUsers;
+
+  readonly summary_app_active_users?:
+    SummaryApplicationActiveUsers;
+
 
   readonly license_utilization:
     readonly LicenseUtilization[];
@@ -549,6 +566,9 @@ export interface LicenseHistoryReport {
 }
 
 export interface AnalyticsEndpointResponses {
+  readonly "/dashboard/seat-optimization/history":
+    SeatOptimizationHistoryReport;
+
   readonly "/dashboard/license-history":
     LicenseHistoryReport;
 

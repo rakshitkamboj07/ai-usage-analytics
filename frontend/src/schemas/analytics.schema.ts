@@ -1,3 +1,7 @@
+import {
+  seatOptimizationHistorySchema,
+} from "../pages/seat-optimization/seatOptimizationHistory.schema";
+
 import { isPreviewEnabled } from "../services/previewSession";
 
 import { z } from "zod";
@@ -1769,6 +1773,9 @@ export const analyticsResponseSchemas =
 
     "/dashboard/trends":
       dashboardTrendsSchema,
+
+    "/dashboard/seat-optimization/history":
+      seatOptimizationHistorySchema,
 
     "/dashboard/license-history":
       licenseHistoryReportSchema,

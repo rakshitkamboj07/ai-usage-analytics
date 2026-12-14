@@ -12,6 +12,7 @@ const ALLOWED_ENDPOINTS = new Set([
   "/dashboard/departments",
   "/dashboard/department-licenses",
   "/dashboard/license-history",
+  "/dashboard/seat-optimization/history",
 ]);
 
 /* =========================================
