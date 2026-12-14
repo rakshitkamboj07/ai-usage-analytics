@@ -1845,6 +1845,26 @@ export const licenseHistoryReportSchema =
         ["period_end"],
       );
     }
+
+    if (observations.length > reportingDays) {
+      reject(
+        "Historical observations exceed available reporting days.",
+        ["observations"],
+      );
+    }
+
+    const productCounts = new Set(
+      observations.map(
+        (record) => record.product_count,
+      ),
+    );
+
+    if (productCounts.size !== 1) {
+      reject(
+        "Historical product coverage is inconsistent.",
+        ["observations"],
+      );
+    }
   });
 
 
@@ -1853,11 +1873,12 @@ export const analyticsResponseSchemas =
     "/dashboard/overview":
       dashboardOverviewSchema,
 
-    "/dashboard/license-history":
-      licenseHistoryReportSchema,
 
     "/dashboard/trends":
       dashboardTrendsSchema,
+
+    "/dashboard/license-history":
+      licenseHistoryReportSchema,
 
     "/dashboard/departments":
       departmentBreakdownSchema,

@@ -19,8 +19,8 @@ import type {
   AnalyticsEndpoint,
   AnalyticsEndpointResponses,
   DashboardOverview,
-  LicenseHistoryReport,
   DashboardTrends,
+  LicenseHistoryReport,
   DepartmentBreakdown,
   DepartmentLicenseBreakdown,
   UsageSummary,
@@ -53,7 +53,7 @@ type AnalyticsSchemaRegistry = {
     z.ZodType<AnalyticsEndpointResponses[Endpoint]>;
 };
 
-const responseSchemas: AnalyticsSchemaRegistry =
+const responseSchemas: Partial<AnalyticsSchemaRegistry> =
   analyticsResponseSchemas;
 
 /* =========================================
@@ -143,6 +143,13 @@ async function requestAnalytics<
 
   const schema = responseSchemas[endpoint];
 
+  if (!schema) {
+    throw invalidResponseError(
+      response.metadata.status,
+      response.metadata.requestId,
+    );
+  }
+
   const validation = schema.safeParse(
     response.data,
   );
@@ -184,9 +191,18 @@ async function requestAnalytics<
    ========================================= */
 
 async function getLicenseHistory(
-  days: number = 90,
-  options: AnalyticsRequestOptions = {},
+  daysOrOptions: number | AnalyticsRequestOptions = 90,
+  requestOptions: AnalyticsRequestOptions = {},
 ): Promise<ApiResponse<LicenseHistoryReport>> {
+  const days =
+    typeof daysOrOptions === "number"
+      ? daysOrOptions
+      : 90;
+
+  const options =
+    typeof daysOrOptions === "number"
+      ? requestOptions
+      : daysOrOptions;
 
   if (
     !Number.isInteger(days) ||
@@ -200,9 +216,7 @@ async function getLicenseHistory(
     "/dashboard/license-history",
     {
       signal: options.signal,
-      params: {
-        days,
-      },
+      params: { days },
     },
   );
 }
@@ -249,6 +263,12 @@ async function getDashboardTrends(
 
    Standard backend privacy suppression
    remains enforced.
+   ========================================= */
+
+
+
+/* =========================================
+   Protected Department Usage
    ========================================= */
 
 async function getDepartmentBreakdown(
@@ -470,11 +490,12 @@ async function getRecommendations(
    ========================================= */
 
 export const analyticsApi = Object.freeze({
-  getLicenseHistory,
 
   getDashboardOverview,
 
   getDashboardTrends,
+
+  getLicenseHistory,
 
   getDepartmentBreakdown,
 

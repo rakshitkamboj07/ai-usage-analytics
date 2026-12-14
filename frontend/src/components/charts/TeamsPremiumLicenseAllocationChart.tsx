@@ -1,8 +1,5 @@
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   PieChart,
@@ -35,10 +32,7 @@ interface TeamsPremiumLicenseAllocationChartProps {
    ========================================= */
 
 function isValidCount(value: number): boolean {
-  return (
-    Number.isSafeInteger(value) &&
-    value >= 0
-  );
+  return Number.isSafeInteger(value) && value >= 0;
 }
 
 function formatCount(value: number): string {
@@ -68,21 +62,11 @@ function formatDate(value: string): string {
 
 /* =========================================
    SECTION 03 - Inventory Validation
-
-   Available and overallocated seats are
-   calculated separately for each SKU.
-
-   Enabled seats =
-     assigned within capacity + available.
-
-   Total assigned =
-     assigned within capacity + overallocated.
    ========================================= */
 
 function validateInventory(
   data: DashboardLicenseTotals,
 ): boolean {
-
   const {
     enabledSeats,
     consumedSeats,
@@ -142,15 +126,12 @@ export default function TeamsPremiumLicenseAllocationChart({
   isLoading = false,
 }: TeamsPremiumLicenseAllocationChartProps) {
 
-  /* =======================================
-     Reduced Motion Preference
-     ======================================= */
+  /* Reduced Motion Preference */
 
   const [animationEnabled, setAnimationEnabled] =
     useState(false);
 
   useEffect(() => {
-
     const preference = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     );
@@ -172,12 +153,9 @@ export default function TeamsPremiumLicenseAllocationChart({
         updatePreference,
       );
     };
-
   }, []);
 
-  /* =======================================
-     Validated Inventory Metrics
-     ======================================= */
+  /* Validated Inventory */
 
   const inventory =
     data !== null && validateInventory(data)
@@ -199,17 +177,7 @@ export default function TeamsPremiumLicenseAllocationChart({
   const assignedWithinCapacity =
     totalAssigned - overallocatedSeats;
 
-  const allocationRate =
-    inventory !== null && totalLicenses > 0
-      ? (totalAssigned / totalLicenses) * 100
-      : null;
-
-  /* =======================================
-     Donut Segments
-
-     Overallocation is intentionally excluded
-     from the enabled-capacity donut.
-     ======================================= */
+  /* Donut Segments */
 
   const chartData = [
     {
@@ -227,41 +195,14 @@ export default function TeamsPremiumLicenseAllocationChart({
   ];
 
   const visibleChartData =
-    chartData.filter(
-      (item) => item.value > 0,
-    );
-
-  const summaryMetrics = [
-    {
-      id: "assigned",
-      title: "Total Assigned",
-      value: formatCount(totalAssigned),
-      color: "text-slate-900",
-    },
-    {
-      id: "allocation",
-      title: "Allocation Rate",
-      value:
-        allocationRate !== null
-          ? formatPercentage(allocationRate)
-          : "—",
-      color: "text-violet-700",
-    },
-    {
-      id: "overallocated",
-      title: "Overallocated",
-      value: formatCount(overallocatedSeats),
-      color:
-        overallocatedSeats > 0
-          ? "text-orange-600"
-          : "text-slate-900",
-    },
-  ];
+    chartData.filter((item) => item.value > 0);
 
   return (
     <section
+      aria-label="Teams Premium License Allocation"
+      aria-busy={isLoading}
       className="
-        @container flex min-h-[460px]
+        @container flex min-h-[360px]
         w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
@@ -269,23 +210,21 @@ export default function TeamsPremiumLicenseAllocationChart({
         transition-[border-color,box-shadow]
         duration-300 ease-out
         hover:border-violet-200
-        hover:shadow-[0_4px_20px_rgba(124,58,237,0.08)]
+        hover:shadow-[0_4px_16px_rgba(124,58,237,0.06)]
         motion-reduce:transition-none
       "
     >
 
       {/* =================================
-          Chart Header
+          SECTION 05 - Chart Header
           ================================= */}
 
-      <div className="
-        mb-3 flex min-h-[64px]
-        flex-wrap items-start
+      <header className="
+        mb-3 flex flex-wrap items-start
         justify-between gap-2
       ">
 
         <div className="min-w-0">
-
           <h2 className="
             text-[15px] font-bold
             text-slate-900
@@ -297,14 +236,11 @@ export default function TeamsPremiumLicenseAllocationChart({
             mt-1 text-xs leading-relaxed
             text-slate-500
           ">
-            Assigned capacity and available
-            license seats.
+            Distribution of enabled license capacity.
           </p>
-
         </div>
 
         {!isLoading && inventory !== null && (
-
           <span className="
             rounded-md border border-violet-100
             bg-violet-50 px-2 py-1
@@ -313,13 +249,12 @@ export default function TeamsPremiumLicenseAllocationChart({
           ">
             License Inventory
           </span>
-
         )}
 
-      </div>
+      </header>
 
       {/* =================================
-          Loading State
+          SECTION 06 - Loading State
           ================================= */}
 
       {isLoading ? (
@@ -327,12 +262,11 @@ export default function TeamsPremiumLicenseAllocationChart({
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
+            flex min-h-[240px] flex-1
             flex-col items-center
-            justify-center gap-5
+            justify-center gap-4
           "
         >
-
           <div className="
             h-40 w-40 animate-pulse
             rounded-full border-[24px]
@@ -349,39 +283,31 @@ export default function TeamsPremiumLicenseAllocationChart({
           <span className="sr-only">
             Loading Teams Premium license allocation.
           </span>
-
         </div>
 
       ) : inventory === null ? (
 
-        /* ===============================
-           Unavailable or Invalid Data
-           =============================== */
+        /* Unavailable State */
 
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
+            flex min-h-[240px] flex-1
             flex-col items-center
             justify-center gap-3
             px-4 text-center
           "
         >
-
           <div className="
             flex h-11 w-11 items-center
             justify-center rounded-full
             bg-slate-100 text-slate-500
           ">
-            <AlertCircle
-              size={21}
-              aria-hidden="true"
-            />
+            <AlertCircle size={21} aria-hidden="true" />
           </div>
 
           <p className="
-            text-sm font-medium
-            text-slate-700
+            text-sm font-medium text-slate-700
           ">
             License allocation unavailable
           </p>
@@ -394,7 +320,6 @@ export default function TeamsPremiumLicenseAllocationChart({
               ? "No verified Teams Premium license inventory is available."
               : "The supplied license inventory is inconsistent."}
           </p>
-
         </div>
 
       ) : (
@@ -402,18 +327,17 @@ export default function TeamsPremiumLicenseAllocationChart({
         <>
 
           {/* =============================
-              Donut and Legend
+              SECTION 07 - Donut and Legend
               ============================= */}
 
           <div className="
-            grid min-h-[240px]
-            grid-cols-1 items-center
-            gap-4
-            @min-[440px]:grid-cols-[1.1fr_1fr]
+            grid flex-1 grid-cols-1
+            items-center gap-4
+            @min-[390px]:grid-cols-[1.1fr_1fr]
           ">
 
             <div className="
-              relative h-[240px]
+              relative h-[220px]
               w-full min-w-0
             ">
 
@@ -422,52 +346,42 @@ export default function TeamsPremiumLicenseAllocationChart({
                 <ResponsiveContainer
                   width="100%"
                   height="100%"
+                  minWidth={0}
                 >
-
                   <PieChart>
-
                     <Pie
                       data={visibleChartData}
                       dataKey="value"
                       nameKey="name"
                       cx="50%"
                       cy="50%"
-                      innerRadius="62%"
+                      innerRadius="65%"
                       outerRadius="88%"
                       startAngle={90}
                       endAngle={-270}
                       stroke="#FFFFFF"
                       strokeWidth={2}
                       animationBegin={100}
-                      animationDuration={850}
+                      animationDuration={700}
                       animationEasing="ease-out"
-                      isAnimationActive={
-                        animationEnabled
-                      }
+                      isAnimationActive={animationEnabled}
                     >
-
-                      {visibleChartData.map(
-                        (item) => (
-
-                          <Cell
-                            key={item.id}
-                            fill={item.color}
-                            className="
-                              transition-opacity
-                              duration-200
-                              hover:opacity-80
-                              motion-reduce:transition-none
-                            "
-                          />
-
-                        ),
-                      )}
-
+                      {visibleChartData.map((item) => (
+                        <Cell
+                          key={item.id}
+                          fill={item.color}
+                          className="
+                            transition-opacity
+                            duration-200
+                            hover:opacity-85
+                            motion-reduce:transition-none
+                          "
+                        />
+                      ))}
                     </Pie>
 
                     <Tooltip
                       formatter={(value) => {
-
                         const count = Number(value);
 
                         const percentage =
@@ -477,7 +391,6 @@ export default function TeamsPremiumLicenseAllocationChart({
                           `${formatCount(count)} (${formatPercentage(percentage)})`,
                           "License seats",
                         ];
-
                       }}
                       contentStyle={{
                         backgroundColor: "#FFFFFF",
@@ -489,23 +402,19 @@ export default function TeamsPremiumLicenseAllocationChart({
                           "0 4px 12px rgba(15,23,42,0.08)",
                       }}
                     />
-
                   </PieChart>
-
                 </ResponsiveContainer>
 
               ) : (
 
                 <div className="
-                  absolute inset-0
-                  flex items-center justify-center
+                  absolute inset-0 flex
+                  items-center justify-center
                 ">
-
                   <div className="
                     h-40 w-40 rounded-full
                     border-[24px] border-slate-100
                   "/>
-
                 </div>
 
               )}
@@ -513,12 +422,10 @@ export default function TeamsPremiumLicenseAllocationChart({
               {/* Donut Center */}
 
               <div className="
-                pointer-events-none
-                absolute inset-0 flex
-                flex-col items-center
-                justify-center
+                pointer-events-none absolute
+                inset-0 flex flex-col
+                items-center justify-center
               ">
-
                 <span className="
                   text-3xl font-bold
                   tracking-tight tabular-nums
@@ -531,93 +438,81 @@ export default function TeamsPremiumLicenseAllocationChart({
                   mt-1 text-[11px]
                   font-medium text-slate-500
                 ">
-                  Total Licenses
+                  Enabled Licenses
                 </span>
-
               </div>
 
             </div>
 
-            {/* ===========================
-                License Capacity Legend
-                =========================== */}
+            {/* Compact Legend */}
 
-            <div className="space-y-4">
+            <div className="
+              min-w-0 divide-y divide-slate-100
+            ">
 
               {chartData.map((item) => {
-
                 const percentage =
                   totalLicenses > 0
                     ? (item.value / totalLicenses) * 100
                     : null;
 
                 return (
-
                   <div
                     key={item.id}
-                    className="
-                      rounded-lg border
-                      border-slate-100
-                      bg-slate-50/40 p-3
-                      transition-colors
-                      hover:bg-slate-50
-                    "
+                    className="py-3"
                   >
-
                     <div className="
-                      flex items-center
-                      justify-between gap-2
+                      flex items-center gap-2
                     ">
-
-                      <div className="
-                        flex min-w-0
-                        items-center gap-2
-                      ">
-
-                        <span
-                          className="
-                            h-2.5 w-2.5 shrink-0
-                            rounded-full
-                          "
-                          style={{
-                            backgroundColor:
-                              item.color,
-                          }}
-                        />
-
-                        <span className="
-                          text-xs font-medium
-                          text-slate-600
-                        ">
-                          {item.name}
-                        </span>
-
-                      </div>
+                      <span
+                        className="
+                          h-2.5 w-2.5 shrink-0
+                          rounded-full
+                        "
+                        style={{
+                          backgroundColor: item.color,
+                        }}
+                      />
 
                       <span className="
-                        shrink-0 text-xs
-                        font-semibold
-                        text-slate-700
+                        text-xs font-medium
+                        leading-relaxed text-slate-600
                       ">
-                        {percentage !== null
-                          ? formatPercentage(percentage)
-                          : "—"}
+                        {item.name}
                       </span>
-
                     </div>
 
-                    <p className="
-                      mt-1 pl-[18px]
-                      text-xl font-bold
-                      tabular-nums text-slate-900
+                    <div className="
+                      mt-2 flex flex-wrap
+                      items-baseline justify-between
+                      gap-2 pl-[18px]
                     ">
-                      {formatCount(item.value)}
-                    </p>
+                      <span className="
+                        text-2xl font-bold
+                        tracking-tight tabular-nums
+                        text-slate-900
+                      ">
+                        {formatCount(item.value)}
+                      </span>
 
+                      <span
+                        className="
+                          text-xs font-semibold
+                          tabular-nums
+                        "
+                        style={{
+                          color: item.id === "available-capacity"
+                            ? "#047857"
+                            : "#6D28D9",
+                        }}
+                      >
+                        {percentage !== null
+                          ? formatPercentage(percentage)
+                          : "\u2014"}
+                      </span>
+                    </div>
                   </div>
-
                 );
-
               })}
 
             </div>
@@ -625,125 +520,80 @@ export default function TeamsPremiumLicenseAllocationChart({
           </div>
 
           {/* =============================
-              Summary Metrics
-              ============================= */}
-
-          <div className="
-            mt-4 grid grid-cols-3
-            gap-2 border-t
-            border-slate-100 pt-4
-          ">
-
-            {summaryMetrics.map((metric) => (
-
-              <div
-                key={metric.id}
-                className="
-                  min-w-0 rounded-lg
-                  border border-slate-100
-                  bg-slate-50/50 p-2.5
-                "
-              >
-
-                <p className="
-                  text-[10px] font-medium
-                  leading-relaxed text-slate-500
-                ">
-                  {metric.title}
-                </p>
-
-                <p className={`
-                  mt-1 break-words
-                  text-lg font-bold
-                  tracking-tight tabular-nums
-                  ${metric.color}
-                `}>
-                  {metric.value}
-                </p>
-
-              </div>
-
-            ))}
-
-          </div>
-
-          {/* =============================
-              Overallocation Information
+              SECTION 08 - Overallocation
               ============================= */}
 
           {overallocatedSeats > 0 && (
-
             <div className="
-              mt-3 flex items-start
-              gap-2 rounded-lg
-              border border-orange-100
-              bg-orange-50 px-3 py-2
+              mt-3 flex items-start gap-2.5
+              rounded-lg border border-amber-100
+              bg-amber-50/60 px-3 py-2.5
             ">
-
               <AlertTriangle
-                size={15}
+                size={16}
                 className="
-                  mt-0.5 shrink-0
-                  text-orange-600
+                  mt-0.5 shrink-0 text-amber-600
                 "
                 aria-hidden="true"
               />
 
-              <p className="
-                text-[11px] leading-relaxed
-                text-orange-800
-              ">
-                {formatCount(overallocatedSeats)}
-                {" "}
-                {overallocatedSeats === 1
-                  ? "seat exceeds"
-                  : "seats exceed"}
-                {" "}
-                enabled product capacity.
-                Overallocation is excluded
-                from the donut and included
-                in total assigned licenses.
-              </p>
+              <div className="min-w-0">
+                <p className="
+                  text-xs font-semibold
+                  text-amber-800
+                ">
+                  {formatCount(overallocatedSeats)}
+                  {" "}
+                  {overallocatedSeats === 1
+                    ? "seat"
+                    : "seats"}
+                  {" above enabled capacity"}
+                </p>
 
+                <p className="
+                  mt-1 text-[11px]
+                  leading-relaxed text-amber-700
+                ">
+                  Excluded from the donut but included
+                  in total assigned licenses
+                  ({formatCount(totalAssigned)}).
+                </p>
+              </div>
             </div>
-
           )}
 
           {totalLicenses === 0 && (
-
             <p className="
-              mt-3 text-xs text-slate-500
+              mt-3 text-xs leading-relaxed
+              text-slate-500
             ">
               No enabled license capacity exists
               in this inventory snapshot.
               Allocation percentages are unavailable.
             </p>
-
           )}
 
           {/* =============================
-              Reporting Footer
+              SECTION 09 - Reporting Footer
               ============================= */}
 
-          <div className="mt-auto pt-4">
-
-            <p className="
-              text-[10px] leading-relaxed
-              text-slate-500
-            ">
-              Inventory snapshot:{" "}
+          <footer className="
+            mt-4 flex flex-wrap
+            items-center justify-between
+            gap-x-3 gap-y-1
+            border-t border-slate-100
+            pt-3 text-[11px]
+            leading-relaxed text-slate-500
+          ">
+            <span>
+              Snapshot:{" "}
               {formatDate(inventory.snapshotDate)}
-            </p>
+            </span>
 
-            <p className="
-              mt-1 text-[10px]
-              leading-relaxed text-slate-400
-            ">
-              License allocation does not
-              represent active employee usage.
-            </p>
-
-          </div>
+            <span>
+              Allocation, not active usage.
+            </span>
+          </footer>
 
         </>
 
@@ -756,22 +606,12 @@ export default function TeamsPremiumLicenseAllocationChart({
 /* =========================================
    Data Integrity Notes
 
-   - Uses validated backend license inventory.
-
-   - No mock or hardcoded analytics.
-
-   - Missing inventory is not treated as zero.
-
-   - Donut segments reconcile to enabled seats.
-
+   - Validated backend inventory only.
+   - No fabricated or hardcoded metrics.
+   - Missing inventory remains unavailable.
+   - Donut reconciles to enabled capacity.
    - Overallocation is displayed separately.
-
-   - Allocation rates may exceed 100%.
-
-   - Zero enabled seats produce no percentage.
-
-   - Supports reduced motion preferences.
-
-   - No employee-level activity information.
-
+   - Zero capacity produces no percentage.
+   - Reduced motion support.
+   - No employee-level information.
    ========================================= */

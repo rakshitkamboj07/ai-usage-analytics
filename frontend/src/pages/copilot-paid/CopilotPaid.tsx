@@ -2099,46 +2099,39 @@ export default function CopilotPaid({
 
               </div>
 
-              {/* Preserve Backend Reporting Notes */}
+              {/* Additional Backend Reporting Notes */}
 
               {data.reporting.sourceLimitations.length > 0 && (
-
-                <div className="
-                  mt-4 rounded-lg
-                  border border-slate-200
-                  bg-slate-50 p-3
+                <details className="
+                  mt-3 border-t border-slate-100 pt-3
                 ">
-
-                  <h3 className="
-                    mb-2 text-xs font-semibold
-                    text-slate-700
+                  <summary className="
+                    cursor-pointer text-[11px]
+                    font-medium text-slate-500
+                    hover:text-blue-600
+                    focus-visible:outline-2
+                    focus-visible:outline-blue-500
                   ">
-                    Additional Source Notes
-                  </h3>
+                    View additional reporting notes
+                  </summary>
 
                   <ul className="
-                    list-disc space-y-1.5 pl-4
+                    mt-3 list-disc space-y-1.5 pl-4
                     text-[11px] leading-relaxed
                     text-slate-600
                   ">
-
                     {[...new Set(
                       data.reporting.sourceLimitations,
                     )].map((limitation) => (
-
                       <li key={limitation}>
                         {limitation.trim() ===
                         "D90 reports represent period aggregates, not daily history."
                           ? "D90 usage summary reports represent period aggregates. Historical trend observations are provided separately."
                           : limitation}
                       </li>
-
                     ))}
-
                   </ul>
-
-                </div>
-
+                </details>
               )}
 
             </div>

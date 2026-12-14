@@ -528,7 +528,6 @@ export interface RecommendationReport
    ========================================= */
 
 export interface AnalyticsEndpointResponses {
-
   readonly "/dashboard/license-history":
     LicenseHistoryReport;
 

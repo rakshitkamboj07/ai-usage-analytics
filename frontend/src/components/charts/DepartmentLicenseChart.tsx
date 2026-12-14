@@ -7,6 +7,7 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  LabelList,
   ResponsiveContainer,
 } from "recharts";
 
@@ -329,6 +330,9 @@ export default function DepartmentLicenseChart(
       ? props.productMode ?? "combined"
       : "combined";
 
+  const isTeamsPremiumMode =
+    productMode === "teams_premium";
+
   const showPaidCopilot =
     productMode !== "teams_premium";
 
@@ -495,7 +499,7 @@ export default function DepartmentLicenseChart(
           MINIMUM_CHART_HEIGHT,
 
           chartData.length *
-            CHART_ROW_HEIGHT + 45,
+            (isTeamsPremiumMode ? 44 : CHART_ROW_HEIGHT) + 45,
         )
       : 244;
 
@@ -503,7 +507,7 @@ export default function DepartmentLicenseChart(
     inventoryMode
       ? Math.min(
           chartHeight,
-          MAXIMUM_VIEWPORT_HEIGHT,
+          isTeamsPremiumMode ? 350 : MAXIMUM_VIEWPORT_HEIGHT,
         )
       : 244;
 
@@ -757,7 +761,7 @@ export default function DepartmentLicenseChart(
                 barCategoryGap="25%"
                 margin={{
                   top: 5,
-                  right: 15,
+                  right: isTeamsPremiumMode ? 55 : 15,
                   left: 0,
                   bottom: 8,
                 }}
@@ -843,10 +847,28 @@ export default function DepartmentLicenseChart(
                     fill={TEAMS_PREMIUM_COLOR}
                     radius={[0, 4, 4, 0]}
                     maxBarSize={
-                      productMode === "combined" ? 12 : 18
+                      productMode === "combined"
+                        ? 12
+                        : isTeamsPremiumMode
+                          ? 20
+                          : 18
                     }
                     isAnimationActive={false}
-                  />
+                  >
+                    {isTeamsPremiumMode && (
+                      <LabelList
+                        dataKey="teamsPremiumAssigned"
+                        position="right"
+                        offset={8}
+                        fontSize={12}
+                        fontWeight={600}
+                        fill="#0F766E"
+                        formatter={(value) =>
+                          formatTooltipValue(value)
+                        }
+                      />
+                    )}
+                  </Bar>
                 )}
               </BarChart>
             </ResponsiveContainer>

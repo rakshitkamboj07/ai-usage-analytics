@@ -257,11 +257,105 @@ export function useDashboardOverview(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
 /* =========================================
    SECTION 05 - Dashboard Trends Hook
+   ========================================= */
+
+export function useLicenseHistory(
+  daysOrOptions: number | AnalyticsQueryOptions = 90,
+  requestOptions: AnalyticsQueryOptions = {},
+) {
+  const days =
+    typeof daysOrOptions === "number"
+      ? daysOrOptions
+      : 90;
+
+  const options =
+    typeof daysOrOptions === "number"
+      ? requestOptions
+      : daysOrOptions;
+
+  const enabled =
+    Number.isInteger(days) &&
+    days >= 1 &&
+    days <= 90 &&
+    isQueryEnabled(options);
+
+  const cacheScope = enabled
+    ? resolveCacheScope(options)
+    : "disabled";
+
+  return useQuery({
+    queryKey: [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "license-history",
+      "teams_premium",
+      days,
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getLicenseHistory(days, { signal }),
+
+    enabled,
+
+    staleTime: 0,
+    gcTime: 0,
+
+    retry: false,
+    retryOnMount: false,
+
+    placeholderData: undefined,
+    initialData: undefined,
+
+    refetchOnMount: "always",
+
+    refetchInterval: (query) =>
+      enabled &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      enabled &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      enabled &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+  });
+}
+
+/* =========================================
+   Dashboard Trends Hook
    ========================================= */
 
 export function useDashboardTrends(
@@ -281,6 +375,25 @@ export function useDashboardTrends(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -305,6 +418,25 @@ export function useDepartmentBreakdown(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -471,6 +603,25 @@ export function useDepartmentLicenseBreakdown(
       }),
 
     enabled: isQueryEnabled(options),
+
+    // Automatic refresh for standard aggregate analytics.
+    staleTime: 5 * 60 * 1000,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
   });
 }
 
@@ -691,64 +842,3 @@ export function useRecommendations(
    Authentication and session-specific
    cache isolation remain enforced.
    ========================================= */
-
-export function useLicenseHistory(
-  days: number = 90,
-  options: AnalyticsQueryOptions = {},
-) {
-  const validDays =
-    Number.isInteger(days) &&
-    days >= 1 &&
-    days <= 90;
-
-  const enabled =
-    validDays &&
-    isQueryEnabled(options);
-
-  const cacheScope = enabled
-    ? resolveCacheScope(options)
-    : "disabled";
-
-  return useQuery({
-
-    queryKey: [
-      "analytics",
-      cacheScope,
-      "dashboard",
-      "license-history",
-      days,
-    ] as const,
-
-    queryFn: ({ signal }) =>
-      analyticsApi.getLicenseHistory(
-        days,
-        {
-          signal,
-        },
-      ),
-
-    enabled,
-
-    staleTime: 0,
-
-    gcTime: 0,
-
-    retry: false,
-
-    retryOnMount: false,
-
-    placeholderData: undefined,
-
-    initialData: undefined,
-
-    refetchOnMount: "always",
-
-    refetchOnWindowFocus: true,
-
-    refetchOnReconnect: true,
-
-    refetchInterval: false,
-
-    refetchIntervalInBackground: false,
-  });
-}

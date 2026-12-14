@@ -1,8 +1,5 @@
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   BarChart,
@@ -46,6 +43,9 @@ const percentageFormatter = new Intl.NumberFormat(
   },
 );
 
+const numberFormatter =
+  new Intl.NumberFormat("en-US");
+
 function formatPercentage(
   value: number | null,
 ): string {
@@ -58,6 +58,10 @@ function formatPercentage(
   }
 
   return `${percentageFormatter.format(value)}%`;
+}
+
+function formatCount(value: number): string {
+  return numberFormatter.format(value);
 }
 
 function formatDate(value: string): string {
@@ -120,7 +124,6 @@ export default function TeamsPremiumProductAllocationRateChart({
   const {
     items,
     snapshotDate,
-    allocationPercent,
     unavailableReason,
   } = report;
 
@@ -132,7 +135,6 @@ export default function TeamsPremiumProductAllocationRateChart({
 
   const chartData = hasData
     ? items.flatMap((item) => {
-
         const rate = item.allocationPercent;
 
         if (
@@ -147,24 +149,14 @@ export default function TeamsPremiumProductAllocationRateChart({
           productId: item.productId,
           productName: item.productName,
           shortName: item.shortName,
-
           allocationPercent: rate,
-
           enabledSeats: item.enabledSeats,
-
           consumedSeats: item.consumedSeats,
-
           isOverallocated:
             item.overallocatedSeats > 0,
         }];
       })
     : [];
-
-  const overallocatedProducts = hasData
-    ? items.filter(
-        (item) => item.overallocatedSeats > 0,
-      ).length
-    : null;
 
   const maximumRate = chartData.reduce(
     (maximum, item) =>
@@ -181,8 +173,8 @@ export default function TeamsPremiumProductAllocationRateChart({
   );
 
   const chartHeight = Math.max(
-    240,
-    chartData.length * 65 + 60,
+    210,
+    chartData.length * 55 + 60,
   );
 
   /* =======================================
@@ -194,7 +186,7 @@ export default function TeamsPremiumProductAllocationRateChart({
       aria-label="Teams Premium Product-wise Allocation Rate"
       aria-busy={isLoading}
       className="
-        @container flex min-h-[460px]
+        @container flex min-h-[360px]
         w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
@@ -202,7 +194,7 @@ export default function TeamsPremiumProductAllocationRateChart({
         transition-[border-color,box-shadow]
         duration-300 ease-out
         hover:border-violet-200
-        hover:shadow-[0_4px_20px_rgba(124,58,237,0.08)]
+        hover:shadow-[0_4px_16px_rgba(124,58,237,0.06)]
         motion-reduce:transition-none
       "
     >
@@ -210,15 +202,15 @@ export default function TeamsPremiumProductAllocationRateChart({
       {/* Chart Header */}
 
       <header className="
-        mb-3 flex min-h-[64px]
-        flex-wrap items-start
+        mb-3 flex flex-wrap items-start
         justify-between gap-2
       ">
 
         <div className="min-w-0">
 
           <h2 className="
-            text-[15px] font-bold text-slate-900
+            text-[15px] font-bold
+            text-slate-900
           ">
             Product-wise License Allocation Rate
           </h2>
@@ -228,7 +220,7 @@ export default function TeamsPremiumProductAllocationRateChart({
             text-slate-500
           ">
             Assigned licenses as a percentage
-            of enabled licenses.
+            of enabled capacity.
           </p>
 
         </div>
@@ -255,17 +247,16 @@ export default function TeamsPremiumProductAllocationRateChart({
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
-            flex-col justify-center gap-6
+            flex min-h-[240px] flex-1
+            flex-col justify-center gap-5
           "
         >
 
           {[75, 95].map((width, index) => (
-
             <div
               key={index}
               className="
-                h-8 animate-pulse rounded-md
+                h-7 animate-pulse rounded-md
                 bg-slate-100
                 motion-reduce:animate-none
               "
@@ -273,7 +264,6 @@ export default function TeamsPremiumProductAllocationRateChart({
                 width: `${width}%`,
               }}
             />
-
           ))}
 
           <span className="sr-only">
@@ -289,7 +279,7 @@ export default function TeamsPremiumProductAllocationRateChart({
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
+            flex min-h-[240px] flex-1
             flex-col items-center
             justify-center gap-3
             px-4 text-center
@@ -301,12 +291,10 @@ export default function TeamsPremiumProductAllocationRateChart({
             justify-center rounded-full
             bg-slate-100 text-slate-500
           ">
-
             <AlertCircle
               size={21}
               aria-hidden="true"
             />
-
           </div>
 
           <p className="
@@ -345,18 +333,19 @@ export default function TeamsPremiumProductAllocationRateChart({
               <ResponsiveContainer
                 width="100%"
                 height="100%"
+                minWidth={0}
               >
 
                 <BarChart
                   data={chartData}
                   layout="vertical"
                   margin={{
-                    top: 20,
-                    right: 45,
+                    top: 22,
+                    right: 48,
                     left: 0,
-                    bottom: 12,
+                    bottom: 4,
                   }}
-                  barCategoryGap="35%"
+                  barCategoryGap="30%"
                 >
 
                   <CartesianGrid
@@ -382,7 +371,7 @@ export default function TeamsPremiumProductAllocationRateChart({
                   <YAxis
                     type="category"
                     dataKey="shortName"
-                    width={110}
+                    width={105}
                     tick={{
                       fontSize: 11,
                       fill: "#64748B",
@@ -409,13 +398,14 @@ export default function TeamsPremiumProductAllocationRateChart({
                       backgroundColor: "#FFFFFF",
                       border: "1px solid #D7E0ED",
                       borderRadius: 8,
+                      padding: "8px 12px",
                       fontSize: 12,
                       boxShadow:
                         "0 4px 12px rgba(15,23,42,0.08)",
                     }}
                   />
 
-                  {/* 100% Capacity Threshold */}
+                  {/* Capacity Threshold */}
 
                   <ReferenceLine
                     x={100}
@@ -434,16 +424,13 @@ export default function TeamsPremiumProductAllocationRateChart({
                     dataKey="allocationPercent"
                     name="Allocation Rate"
                     radius={[0, 5, 5, 0]}
-                    maxBarSize={30}
-                    animationDuration={850}
+                    maxBarSize={28}
+                    animationDuration={700}
                     animationEasing="ease-out"
-                    isAnimationActive={
-                      animationEnabled
-                    }
+                    isAnimationActive={animationEnabled}
                   >
 
                     {chartData.map((item) => (
-
                       <Cell
                         key={item.productId}
                         fill={
@@ -452,7 +439,6 @@ export default function TeamsPremiumProductAllocationRateChart({
                             : "#7C3AED"
                         }
                       />
-
                     ))}
 
                     <LabelList
@@ -464,7 +450,7 @@ export default function TeamsPremiumProductAllocationRateChart({
                       fontSize={11}
                       fontWeight={600}
                       fill="#334155"
-                      offset={6}
+                      offset={5}
                     />
 
                   </Bar>
@@ -478,7 +464,7 @@ export default function TeamsPremiumProductAllocationRateChart({
           ) : (
 
             <div className="
-              flex min-h-[240px] items-center
+              flex min-h-[210px] items-center
               justify-center px-4 text-center
               text-xs text-slate-500
             ">
@@ -492,225 +478,209 @@ export default function TeamsPremiumProductAllocationRateChart({
               SECTION 08 - Chart Legend
               ============================= */}
 
-          <div className="
-            mb-3 flex flex-wrap
-            justify-center gap-x-5 gap-y-2
-          ">
+          {chartData.length > 0 && (
 
             <div className="
-              flex items-center gap-2
+              mb-3 flex flex-wrap
+              justify-center gap-x-5 gap-y-2
             ">
 
-              <span className="
-                h-2.5 w-2.5 rounded-full
-                bg-[#7C3AED]
-              "/>
-
-              <span className="
-                text-[11px] text-slate-500
+              <div className="
+                flex items-center gap-2
               ">
-                Within capacity
-              </span>
+                <span className="
+                  h-2.5 w-2.5 rounded-full
+                  bg-[#7C3AED]
+                "/>
+
+                <span className="
+                  text-[11px] text-slate-500
+                ">
+                  Within capacity
+                </span>
+              </div>
+
+              <div className="
+                flex items-center gap-2
+              ">
+                <span className="
+                  h-2.5 w-2.5 rounded-full
+                  bg-[#F59E0B]
+                "/>
+
+                <span className="
+                  text-[11px] text-slate-500
+                ">
+                  Overallocated
+                </span>
+              </div>
 
             </div>
 
-            <div className="
-              flex items-center gap-2
-            ">
-
-              <span className="
-                h-2.5 w-2.5 rounded-full
-                bg-[#F59E0B]
-              "/>
-
-              <span className="
-                text-[11px] text-slate-500
-              ">
-                Overallocated
-              </span>
-
-            </div>
-
-          </div>
+          )}
 
           {/* =============================
               SECTION 09 - Product Details
               ============================= */}
 
-          <div className="space-y-2">
-
-            {items.map((item) => (
-
-              <div
-                key={item.productId}
-                className="
-                  rounded-lg border border-slate-100
-                  bg-slate-50/50 px-3 py-2.5
-                  transition-colors
-                  hover:border-violet-100
-                  hover:bg-violet-50/40
-                  motion-reduce:transition-none
-                "
-              >
-
-                <div className="
-                  flex flex-wrap items-center
-                  justify-between gap-2
-                ">
-
-                  <span className="
-                    text-xs font-semibold
-                    text-slate-700
-                  ">
-                    {item.productName}
-                  </span>
-
-                  <span className={`
-                    text-sm font-bold tabular-nums
-                    ${
-                      item.overallocatedSeats > 0
-                        ? "text-orange-700"
-                        : "text-violet-700"
-                    }
-                  `}>
-
-                    {formatPercentage(
-                      item.allocationPercent,
-                    )}
-
-                  </span>
-
-                </div>
-
-                <div className="
-                  mt-1 flex flex-wrap
-                  justify-between gap-2
-                  text-[11px] text-slate-500
-                ">
-
-                  <span>
-                    {item.consumedSeats.toLocaleString("en-US")}
-                    {" / "}
-                    {item.enabledSeats.toLocaleString("en-US")}
-                    {" assigned"}
-                  </span>
-
-                  {item.overallocatedSeats > 0 && (
-
-                    <span className="
-                      inline-flex items-center gap-1
-                      font-medium text-orange-700
-                    ">
-
-                      <AlertTriangle
-                        size={11}
-                        aria-hidden="true"
-                      />
-
-                      {item.overallocatedSeats.toLocaleString("en-US")}
-                      {" overallocated"}
-
-                    </span>
-
-                  )}
-
-                </div>
-
-              </div>
-
-            ))}
-
-          </div>
-
-          {/* =============================
-              SECTION 10 - Summary Metrics
-              ============================= */}
-
           <div className="
-            mt-4 grid grid-cols-2
-            gap-2 border-t
-            border-slate-100 pt-3
+            mt-2 min-w-0 overflow-x-auto
+            rounded-lg border border-slate-100
           ">
 
-            <div className="
-              rounded-lg border border-violet-100
-              bg-violet-50/50 p-2.5
+            <table className="
+              w-full border-collapse text-left
             ">
 
-              <p className="
-                text-[10px] font-medium
-                text-slate-500
+              <thead className="bg-slate-50">
+
+                <tr className="
+                  text-[11px] font-medium
+                  text-slate-500
+                ">
+
+                  <th
+                    scope="col"
+                    className="px-3 py-2"
+                  >
+                    Product
+                  </th>
+
+                  <th
+                    scope="col"
+                    className="px-2 py-2 text-right"
+                  >
+                    Assigned / Enabled
+                  </th>
+
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-right"
+                  >
+                    Rate
+                  </th>
+
+                </tr>
+
+              </thead>
+
+              <tbody className="
+                divide-y divide-slate-100
               ">
-                Overall Allocation Rate
-              </p>
 
-              <p className="
-                mt-1 text-lg font-bold
-                tabular-nums text-violet-700
-              ">
+                {items.map((item) => (
 
-                {formatPercentage(
-                  allocationPercent,
-                )}
+                  <tr
+                    key={item.productId}
+                    className="
+                      transition-colors
+                      hover:bg-violet-50/30
+                      motion-reduce:transition-none
+                    "
+                  >
 
-              </p>
+                    <td className="
+                      px-3 py-2.5 align-middle
+                    ">
 
-            </div>
+                      <p className="
+                        break-words text-xs
+                        font-medium text-slate-700
+                      ">
+                        {item.productName}
+                      </p>
 
-            <div className="
-              rounded-lg border border-orange-100
-              bg-orange-50/50 p-2.5
-            ">
+                      {item.overallocatedSeats > 0 && (
 
-              <p className="
-                text-[10px] font-medium
-                text-slate-500
-              ">
-                Overallocated Products
-              </p>
+                        <p className="
+                          mt-1 flex items-center gap-1
+                          text-[10px] font-medium
+                          text-amber-700
+                        ">
 
-              <p className="
-                mt-1 text-lg font-bold
-                tabular-nums text-orange-700
-              ">
+                          <AlertTriangle
+                            size={12}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
 
-                {overallocatedProducts === null
-                  ? "—"
-                  : overallocatedProducts}
+                          {formatCount(
+                            item.overallocatedSeats,
+                          )}
+                          {" "}
+                          {item.overallocatedSeats === 1
+                            ? "seat"
+                            : "seats"}
+                          {" overallocated"}
 
-              </p>
+                        </p>
 
-            </div>
+                      )}
+
+                    </td>
+
+                    <td className="
+                      whitespace-nowrap px-2 py-2.5
+                      text-right align-middle
+                      text-xs font-medium
+                      tabular-nums text-slate-600
+                    ">
+                      {formatCount(item.consumedSeats)}
+                      {" / "}
+                      {formatCount(item.enabledSeats)}
+                    </td>
+
+                    <td className={`
+                      px-3 py-2.5 text-right
+                      align-middle text-sm
+                      font-semibold tabular-nums
+                      ${
+                        item.overallocatedSeats > 0
+                          ? "text-amber-700"
+                          : "text-violet-700"
+                      }
+                    `}>
+                      {formatPercentage(
+                        item.allocationPercent,
+                      )}
+                    </td>
+
+                  </tr>
+
+                ))}
+
+              </tbody>
+
+            </table>
 
           </div>
 
           {/* =============================
-              SECTION 11 - Reporting Footer
+              SECTION 10 - Reporting Footer
               ============================= */}
 
           <footer className="mt-auto pt-4">
 
-            <p className="
-              text-[10px] leading-relaxed
-              text-slate-500
+            <div className="
+              flex flex-wrap items-center
+              justify-between gap-x-3 gap-y-1
+              border-t border-slate-100
+              pt-3 text-[11px]
+              leading-relaxed text-slate-500
             ">
 
-              Inventory snapshot:{" "}
+              <span>
+                Snapshot:{" "}
+                {snapshotDate !== null
+                  ? formatDate(snapshotDate)
+                  : "Unavailable"}
+              </span>
 
-              {snapshotDate !== null
-                ? formatDate(snapshotDate)
-                : "Unavailable"}
+              <span>
+                Allocation, not active usage.
+              </span>
 
-            </p>
-
-            <p className="
-              mt-1 text-[10px] leading-relaxed
-              text-slate-400
-            ">
-              Allocation above 100% indicates
-              assigned seats exceed enabled capacity.
-              This metric does not measure active usage.
-            </p>
+            </div>
 
           </footer>
 
@@ -721,3 +691,16 @@ export default function TeamsPremiumProductAllocationRateChart({
     </section>
   );
 }
+
+/* =========================================
+   Data Integrity Notes
+
+   - Validated backend inventory only.
+   - No fabricated or hardcoded metrics.
+   - Individual product allocation rates.
+   - Allocation may exceed 100%.
+   - Missing percentages remain unavailable.
+   - Overallocation remains visible.
+   - Reduced motion support.
+   - No employee-level activity information.
+   ========================================= */

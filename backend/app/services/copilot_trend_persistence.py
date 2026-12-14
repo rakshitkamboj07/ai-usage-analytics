@@ -2,7 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,10 @@ from app.services.copilot_trend_sync import (
     _minimum_group_size,
 )
 
+
+# ============================================================
+# SECTION 01 - Historical Synchronization Configuration
+# ============================================================
 
 _PERIOD_CODE = "D90"
 _EXPECTED_RECORDS = 90
@@ -44,14 +48,22 @@ _COUNT_FIELDS = (
     "copilot_chat_web_active_users",
 )
 
+_UPDATE_FIELDS = (
+    *_COUNT_FIELDS,
+    "prompts_submitted",
+)
+
 _EXPECTED_FIELDS = frozenset({
     "period_code",
     "report_date",
     "report_refresh_date",
-    "prompts_submitted",
-    *_COUNT_FIELDS,
+    *_UPDATE_FIELDS,
 })
 
+
+# ============================================================
+# SECTION 02 - Persistence Approval
+# ============================================================
 
 def _require_persistence_approval() -> None:
     """
@@ -75,6 +87,10 @@ def _require_persistence_approval() -> None:
         )
 
 
+# ============================================================
+# SECTION 03 - Transaction Protection
+# ============================================================
+
 def _require_transaction(db: Session) -> None:
 
     if not db.in_transaction():
@@ -87,6 +103,10 @@ def _require_transaction(db: Session) -> None:
             "Historical persistence requires PostgreSQL."
         )
 
+
+# ============================================================
+# SECTION 04 - Synchronization Lock
+# ============================================================
 
 def _require_sync_lock(db: Session) -> None:
     """
@@ -130,6 +150,10 @@ def _require_sync_lock(db: Session) -> None:
         )
 
 
+# ============================================================
+# SECTION 05 - Organization Count Validation
+# ============================================================
+
 def _validate_organization_counts(
     record: dict[str, Any],
     minimum: int,
@@ -172,10 +196,12 @@ def _validate_organization_counts(
 
     # Approved exact organization-level counts
     # do not require small-group suppression.
+
     if _historical_exact_counts_allowed():
         return
 
     # Default privacy behavior remains unchanged.
+
     if enabled_users is not None:
 
         if enabled_users < minimum:
@@ -197,6 +223,10 @@ def _validate_organization_counts(
                 "Historical inactive population requires suppression."
             )
 
+
+# ============================================================
+# SECTION 06 - Historical Prompt Validation
+# ============================================================
 
 def _validate_historical_prompts(
     record: dict[str, Any],
@@ -235,6 +265,7 @@ def _validate_historical_prompts(
 
     # Validate available organization counts
     # according to their own approved policy.
+
     _validate_organization_counts(
         record,
         minimum,
@@ -248,6 +279,7 @@ def _validate_historical_prompts(
 
     # Default prompt privacy remains unchanged
     # when independent prompt approval is disabled.
+
     if (
         enabled_users is None
         or active_users is None
@@ -265,6 +297,10 @@ def _validate_historical_prompts(
             "Historical prompt population requires suppression."
         )
 
+
+# ============================================================
+# SECTION 07 - Historical Snapshot Validation
+# ============================================================
 
 def _validate_snapshot(
     records: list[dict[str, Any]],
@@ -332,6 +368,7 @@ def _validate_snapshot(
         report_dates.add(report_date)
 
         # Validate every available numeric count.
+
         for field in _COUNT_FIELDS:
 
             value = record[field]
@@ -350,6 +387,7 @@ def _validate_snapshot(
 
         # Apply the approved organization-level
         # historical count policy.
+
         _validate_organization_counts(
             record,
             minimum,
@@ -357,6 +395,7 @@ def _validate_snapshot(
 
         # Application-level historical persistence
         # remains disabled in this implementation.
+
         for field in _COUNT_FIELDS:
 
             if field in (
@@ -396,17 +435,33 @@ def _validate_snapshot(
     return next(iter(refresh_dates))
 
 
+# ============================================================
+# SECTION 08 - Change-Based Historical Persistence
+# ============================================================
+
 def _replace_snapshot(
     db: Session,
     records: list[dict[str, Any]],
 ) -> int:
     """
-    Replace a validated historical snapshot.
+    Synchronize a validated historical snapshot.
+
+    New observations are inserted.
+
+    Existing observations are updated only when
+    validated values have changed.
+
+    Older snapshots and obsolete observations
+    are removed according to the retention policy.
 
     The caller owns the transaction and the
     Graph synchronization advisory lock.
 
     This function never commits independently.
+
+    The returned count represents the number of
+    retained observations, not the number of
+    inserted or updated rows.
     """
 
     _require_persistence_approval()
@@ -416,6 +471,10 @@ def _replace_snapshot(
     refresh_date = _validate_snapshot(records)
 
     _require_sync_lock(db)
+
+    # --------------------------------------------------------
+    # Prevent older reports replacing newer reports
+    # --------------------------------------------------------
 
     latest_refresh = db.scalar(
         select(
@@ -437,22 +496,50 @@ def _replace_snapshot(
             "the existing snapshot."
         )
 
+    # --------------------------------------------------------
+    # Prepare conditional PostgreSQL upsert
+    # --------------------------------------------------------
+
     statement = insert(
         CopilotUsageTrend
     ).values(records)
+
+    update_values = {
+        field: statement.excluded[field]
+        for field in _UPDATE_FIELDS
+    }
+
+    # IS DISTINCT FROM provides null-safe comparisons.
+    #
+    # Existing NULL + incoming NULL = unchanged.
+    # Existing value + incoming NULL = changed.
+    # Existing NULL + incoming value = changed.
+    # Existing value + identical value = unchanged.
+    #
+    # This ensures that privacy-related suppression
+    # changes are applied even when the report refresh
+    # date has not changed.
+
+    change_conditions = [
+        getattr(
+            CopilotUsageTrend,
+            field,
+        ).is_distinct_from(
+            statement.excluded[field]
+        )
+        for field in _UPDATE_FIELDS
+    ]
 
     statement = statement.on_conflict_do_update(
         constraint=(
             "uq_copilot_trend_period_refresh_date"
         ),
-        set_={
-            field: statement.excluded[field]
-            for field in (
-                *_COUNT_FIELDS,
-                "prompts_submitted",
-            )
-        },
+        set_=update_values,
+        where=or_(*change_conditions),
     )
+
+    # Insert new observations or update changed
+    # observations. Identical rows are not rewritten.
 
     db.execute(statement)
 
@@ -461,7 +548,14 @@ def _replace_snapshot(
         for record in records
     ]
 
-    # Retain only the latest snapshot.
+    # --------------------------------------------------------
+    # Historical retention and obsolete-record cleanup
+    # --------------------------------------------------------
+
+    # Retain only the latest approved snapshot.
+    # This cleanup must remain active even when
+    # incoming observations are unchanged.
+
     db.execute(
         delete(CopilotUsageTrend).where(
             CopilotUsageTrend.period_code
@@ -473,6 +567,7 @@ def _replace_snapshot(
 
     # Remove obsolete dates when the provider
     # corrects an existing snapshot.
+
     db.execute(
         delete(CopilotUsageTrend).where(
             CopilotUsageTrend.period_code
@@ -486,6 +581,10 @@ def _replace_snapshot(
     )
 
     db.flush()
+
+    # --------------------------------------------------------
+    # Verify retained historical observations
+    # --------------------------------------------------------
 
     persisted_count = db.scalar(
         select(func.count())
@@ -504,6 +603,10 @@ def _replace_snapshot(
     return persisted_count
 
 
+# ============================================================
+# SECTION 09 - Public Historical Persistence Service
+# ============================================================
+
 def persist_copilot_trend(
     db: Session,
     rows: list[dict[str, str]],
@@ -515,6 +618,9 @@ def persist_copilot_trend(
     follow their respective approved policies.
 
     Application-level history remains disabled.
+
+    Unchanged validated observations are not
+    unnecessarily rewritten.
 
     Transaction ownership remains with the
     Graph synchronization coordinator.
@@ -539,6 +645,7 @@ def persist_copilot_trend(
     for record in records:
 
         # Do not persist historical application data.
+
         for field in _COUNT_FIELDS:
 
             if field not in (
@@ -549,6 +656,7 @@ def persist_copilot_trend(
 
         # Never retain historical prompts
         # without metric-specific approval.
+
         if not prompts_approved:
 
             record["prompts_submitted"] = None
@@ -574,3 +682,25 @@ def persist_copilot_trend(
         db,
         records,
     )
+
+
+# ============================================================
+# DATA INTEGRITY AND SYNCHRONIZATION GUARANTEES
+#
+# - Exactly 90 validated historical observations.
+# - No duplicate historical observations.
+# - No fabricated or estimated metrics.
+# - No employee-level data persistence.
+# - No historical application-level persistence.
+# - Existing privacy approvals remain mandatory.
+# - Older snapshots cannot replace newer snapshots.
+# - Same-date report corrections are supported.
+# - Identical observations are not rewritten.
+# - NULL transitions remain supported.
+# - Historical retention policy remains enforced.
+# - Obsolete observations are removed.
+# - PostgreSQL advisory lock remains mandatory.
+# - Transaction ownership remains with the coordinator.
+# - No independent database commits.
+#
+# ============================================================

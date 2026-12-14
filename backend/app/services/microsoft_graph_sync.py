@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -324,7 +324,13 @@ def sync_microsoft_graph(
                 update(CopilotUsageAggregate)
                 .where(
                     CopilotUsageAggregate.observed_app_active_users
-                    .is_not(None)
+                    .is_not(None),
+                    ~(
+                        (CopilotUsageAggregate.scope == "organization")
+                        & (CopilotUsageAggregate.scope_key == "organization")
+                        & (CopilotUsageAggregate.period_code == "D90")
+                        & (CopilotUsageAggregate.report_refresh_date == refresh_date)
+                    ),
                 )
                 .values(observed_app_active_users=null())
             )
@@ -375,20 +381,6 @@ def sync_microsoft_graph(
                 )
                 .values(summary_app_active_users=null())
             )
-
-        # Replace department aggregates for the same
-        # reporting window to prevent stale results.
-
-        db.execute(
-            delete(CopilotUsageAggregate).where(
-                CopilotUsageAggregate.scope
-                == "department",
-                CopilotUsageAggregate.period_code
-                == period_code,
-                CopilotUsageAggregate.report_refresh_date
-                == refresh_date,
-            )
-        )
 
         if len(copilot_rows) >= _MIN_GROUP_SIZE:
 
@@ -446,12 +438,16 @@ def sync_microsoft_graph(
                 "to protect small residual groups."
             )
 
+        eligible_scope_keys = []
+
         for department, rows in eligible_groups.items():
 
             department_record = _get_department(
                 db,
                 department,
             )
+
+            eligible_scope_keys.append(str(department_record.id))
 
             _save_copilot_aggregate(
                 db=db,
@@ -463,6 +459,18 @@ def sync_microsoft_graph(
             )
 
             department_count += 1
+
+        # Remove groups no longer eligible, including privacy-suppressed groups.
+        stale_departments = delete(CopilotUsageAggregate).where(
+            CopilotUsageAggregate.scope == "department",
+            CopilotUsageAggregate.period_code == period_code,
+            CopilotUsageAggregate.report_refresh_date == refresh_date,
+        )
+        if eligible_scope_keys:
+            stale_departments = stale_departments.where(
+                CopilotUsageAggregate.scope_key.not_in(eligible_scope_keys)
+            )
+        db.execute(stale_departments)
 
         _sync_department_adoption_detail(
             db=db,
@@ -681,13 +689,10 @@ def _sync_department_adoption_detail(
                 "to protect residual groups."
             )
 
-    # Retain only the latest D90 snapshot.
-    # Replacement remains within the existing
-    # synchronization transaction.
+    # Retain only the latest eligible D90 snapshot.
+    # Preserve unchanged department observations.
 
-    db.execute(
-        delete(DepartmentAdoptionDetail)
-    )
+    eligible_department_ids = []
 
     for (
         department,
@@ -700,6 +705,10 @@ def _sync_department_adoption_detail(
             department,
         )
 
+        eligible_department_ids.append(
+            department_record.id
+        )
+
         statement = insert(
             DepartmentAdoptionDetail
         ).values(
@@ -710,7 +719,48 @@ def _sync_department_adoption_detail(
             active_users=active_users,
         )
 
+        statement = statement.on_conflict_do_update(
+            constraint="uq_department_adoption_detail",
+            set_={
+                "reported_users":
+                    statement.excluded.reported_users,
+                "active_users":
+                    statement.excluded.active_users,
+            },
+            where=or_(
+                DepartmentAdoptionDetail.reported_users
+                .is_distinct_from(
+                    statement.excluded.reported_users
+                ),
+                DepartmentAdoptionDetail.active_users
+                .is_distinct_from(
+                    statement.excluded.active_users
+                ),
+            ),
+        )
+
         db.execute(statement)
+
+    stale_records = delete(
+        DepartmentAdoptionDetail
+    )
+
+    if eligible_department_ids:
+
+        stale_records = stale_records.where(
+            or_(
+                DepartmentAdoptionDetail.period_code
+                != "D90",
+
+                DepartmentAdoptionDetail.report_refresh_date
+                != refresh_date,
+
+                DepartmentAdoptionDetail.department_id
+                .not_in(eligible_department_ids),
+            )
+        )
+
+    db.execute(stale_records)
 
     logger.info(
         "Restricted department adoption snapshot "
@@ -1022,6 +1072,8 @@ def _save_copilot_aggregate(
         )
     )
 
+    from sqlalchemy import cast, or_, null
+
     values = {
         "scope": scope,
         "scope_key": scope_key,
@@ -1034,30 +1086,45 @@ def _save_copilot_aggregate(
 
         # Fail closed until summary population compatibility
         # and combined disclosure validation are implemented.
-        "summary_app_active_users": None,
+        "summary_app_active_users": null(),
 
         **metrics,
     }
 
-    statement = insert(
-        CopilotUsageAggregate
-    ).values(**values)
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    # Use SQL NULL for unavailable observed activity, consistent
+    # with the existing privacy cleanup operation.
+    if observed_app_active_users is None:
+        values["observed_app_active_users"] = null()
+
+    key_fields = {"scope", "scope_key", "period_code", "report_refresh_date"}
+    json_fields = {
+        "app_active_users",
+        "observed_app_active_users",
+        "summary_app_active_users",
+    }
+
+    statement = insert(CopilotUsageAggregate).values(**values)
+    update_fields = {
+        key: statement.excluded[key]
+        for key in values if key not in key_fields
+    }
+    change_conditions = []
+    for field, incoming in update_fields.items():
+        existing = getattr(CopilotUsageAggregate, field)
+        if field in json_fields:
+            existing = cast(existing, JSONB)
+            incoming = cast(incoming, JSONB)
+        change_conditions.append(existing.is_distinct_from(incoming))
 
     statement = statement.on_conflict_do_update(
         constraint="uq_copilot_aggregate_scope_period",
-        set_={
-            key: value
-            for key, value in values.items()
-            if key not in {
-                "scope",
-                "scope_key",
-                "period_code",
-                "report_refresh_date",
-            }
-        },
+        set_=update_fields,
+        where=or_(*change_conditions),
     )
-
     db.execute(statement)
+
 
 
 def _sync_skus(
@@ -1065,6 +1132,8 @@ def _sync_skus(
     graph_skus: list[dict[str, Any]],
     snapshot_date: date,
 ) -> dict[str, Tool]:
+
+    from sqlalchemy import or_
 
     tools_by_sku = {}
 
@@ -1085,11 +1154,9 @@ def _sync_skus(
             "other",
         )
 
-        # Persist only supported Copilot and
-        # Teams Premium license products.
+        # Persist only supported license products.
 
         if category == "other":
-
             continue
 
         tool = db.scalar(
@@ -1128,9 +1195,11 @@ def _sync_skus(
                     "Conflicting Microsoft SKU mapping."
                 )
 
-            tool.graph_sku_id = sku_id
+            if tool.graph_sku_id != sku_id:
+                tool.graph_sku_id = sku_id
 
-            tool.product_category = category
+            if tool.product_category != category:
+                tool.product_category = category
 
         prepaid_units = row.get(
             "prepaidUnits"
@@ -1166,14 +1235,35 @@ def _sync_skus(
             consumed_seats=consumed_seats,
         )
 
+        # Insert a new daily snapshot.
+        #
+        # For an existing snapshot, update only
+        # when validated license counts differ.
+        #
+        # Unchanged inventory requires no row update.
+
         statement = statement.on_conflict_do_update(
             constraint=(
                 "uq_license_inventory_tool_snapshot_date"
             ),
             set_={
-                "purchased_seats": purchased_seats,
-                "consumed_seats": consumed_seats,
+                "purchased_seats":
+                    statement.excluded.purchased_seats,
+
+                "consumed_seats":
+                    statement.excluded.consumed_seats,
             },
+            where=or_(
+                LicenseInventory.purchased_seats
+                .is_distinct_from(
+                    statement.excluded.purchased_seats
+                ),
+
+                LicenseInventory.consumed_seats
+                .is_distinct_from(
+                    statement.excluded.consumed_seats
+                ),
+            ),
         )
 
         db.execute(statement)
@@ -1188,6 +1278,7 @@ def _sync_skus(
         )
 
     return tools_by_sku
+
 
 
 def _sync_department_licenses(
@@ -1282,13 +1373,16 @@ def _sync_department_licenses(
                 "cannot replace the latest snapshot."
             )
 
-    # Remove previous detailed inventory.
-    # When persistence approval is disabled,
-    # the detailed table remains empty after sync.
+    # Remove restricted inventory when approval
+    # is revoked. Otherwise preserve unchanged rows.
 
-    db.execute(
-        delete(DepartmentLicenseDetail)
-    )
+    eligible_detail_keys = []
+
+    if not detailed_persistence_approved:
+
+        db.execute(
+            delete(DepartmentLicenseDetail)
+        )
 
     if detailed_persistence_approved:
 
@@ -1321,6 +1415,10 @@ def _sync_department_licenses(
                         "Invalid department license count."
                     )
 
+                eligible_detail_keys.append(
+                    (department_record.id, tool.id)
+                )
+
                 statement = insert(
                     DepartmentLicenseDetail
                 ).values(
@@ -1331,7 +1429,47 @@ def _sync_department_licenses(
                     directory_users=total_users,
                 )
 
+                statement = statement.on_conflict_do_update(
+                    constraint="uq_department_license_detail",
+                    set_={
+                        "assigned_seats":
+                            statement.excluded.assigned_seats,
+                        "directory_users":
+                            statement.excluded.directory_users,
+                    },
+                    where=or_(
+                        DepartmentLicenseDetail.assigned_seats
+                        .is_distinct_from(
+                            statement.excluded.assigned_seats
+                        ),
+                        DepartmentLicenseDetail.directory_users
+                        .is_distinct_from(
+                            statement.excluded.directory_users
+                        ),
+                    ),
+                )
+
                 db.execute(statement)
+
+        stale_details = delete(
+            DepartmentLicenseDetail
+        )
+
+        if eligible_detail_keys:
+
+            stale_details = stale_details.where(
+                or_(
+                    DepartmentLicenseDetail.snapshot_date
+                    != snapshot_date,
+
+                    tuple_(
+                        DepartmentLicenseDetail.department_id,
+                        DepartmentLicenseDetail.tool_id,
+                    ).not_in(eligible_detail_keys),
+                )
+            )
+
+        db.execute(stale_details)
 
         logger.info(
             "Approved detailed department license "
@@ -1346,15 +1484,10 @@ def _sync_department_licenses(
         for tool in tools_by_sku.values()
     ]
 
-    db.execute(
-        delete(DepartmentLicenseAggregate).where(
-            DepartmentLicenseAggregate.snapshot_date
-            == snapshot_date,
-            DepartmentLicenseAggregate.tool_id.in_(
-                tool_ids
-            ),
-        )
-    )
+    # Track eligible records for selective cleanup.
+    # Previous daily snapshots remain untouched.
+
+    eligible_aggregate_keys = []
 
     saved_count = 0
 
@@ -1458,14 +1591,55 @@ def _sync_department_licenses(
                     "uq_department_license_aggregate"
                 ),
                 set_={
-                    "assigned_seats": protected_count,
-                    "directory_users": total_users,
+                    "assigned_seats":
+                        statement.excluded.assigned_seats,
+                    "directory_users":
+                        statement.excluded.directory_users,
                 },
+                where=or_(
+                    DepartmentLicenseAggregate.assigned_seats
+                    .is_distinct_from(
+                        statement.excluded.assigned_seats
+                    ),
+                    DepartmentLicenseAggregate.directory_users
+                    .is_distinct_from(
+                        statement.excluded.directory_users
+                    ),
+                ),
             )
 
             db.execute(statement)
 
+            eligible_aggregate_keys.append(
+                (department_record.id, tool.id)
+            )
+
             saved_count += 1
+
+    # Remove obsolete and privacy-suppressed groups
+    # from the current snapshot only.
+
+    stale_aggregates = delete(
+        DepartmentLicenseAggregate
+    ).where(
+        DepartmentLicenseAggregate.snapshot_date
+        == snapshot_date,
+
+        DepartmentLicenseAggregate.tool_id.in_(
+            tool_ids
+        ),
+    )
+
+    if eligible_aggregate_keys:
+
+        stale_aggregates = stale_aggregates.where(
+            tuple_(
+                DepartmentLicenseAggregate.department_id,
+                DepartmentLicenseAggregate.tool_id,
+            ).not_in(eligible_aggregate_keys)
+        )
+
+    db.execute(stale_aggregates)
 
     return saved_count
 

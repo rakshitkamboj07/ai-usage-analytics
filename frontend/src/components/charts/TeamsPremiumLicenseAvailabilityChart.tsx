@@ -1,8 +1,5 @@
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   BarChart,
@@ -19,7 +16,6 @@ import {
 import {
   AlertCircle,
   AlertTriangle,
-  CheckCircle,
 } from "lucide-react";
 
 import type {
@@ -36,10 +32,11 @@ interface TeamsPremiumLicenseAvailabilityChartProps {
 }
 
 /* =========================================
-   SECTION 02 - Formatting
+   SECTION 02 - Formatting Helpers
    ========================================= */
 
-const numberFormatter = new Intl.NumberFormat("en-US");
+const numberFormatter =
+  new Intl.NumberFormat("en-US");
 
 function formatCount(value: number): string {
   return numberFormatter.format(value);
@@ -73,7 +70,7 @@ function isValidCount(value: unknown): value is number {
 }
 
 /* =========================================
-   SECTION 03 - Main Chart
+   SECTION 03 - Main Chart Component
    ========================================= */
 
 export default function TeamsPremiumLicenseAvailabilityChart({
@@ -107,9 +104,9 @@ export default function TeamsPremiumLicenseAvailabilityChart({
     };
   }, []);
 
-  /* =========================================
+  /* =======================================
      SECTION 04 - Data Validation
-     ========================================= */
+     ======================================= */
 
   const totalAvailable =
     report.totalAvailableSeats;
@@ -138,6 +135,8 @@ export default function TeamsPremiumLicenseAvailabilityChart({
       0,
     ) === totalOverallocated;
 
+  /* Dynamic Chart Data */
+
   const chartData = hasData
     ? report.items.map((item) => ({
         productId: item.productId,
@@ -163,79 +162,111 @@ export default function TeamsPremiumLicenseAvailabilityChart({
     Math.ceil(maximumValue * 1.2),
   );
 
-  const overallocatedProducts = hasData
-    ? report.items.filter(
-        (item) => item.overallocatedSeats > 0,
-      )
-    : [];
-
-  /* =========================================
-     SECTION 05 - Chart Layout
-     ========================================= */
+  /* =======================================
+     SECTION 05 - Chart Container
+     ======================================= */
 
   return (
     <section
       aria-label="Teams Premium License Availability"
       aria-busy={isLoading}
       className="
-        flex h-full min-h-[460px] min-w-0
-        flex-col rounded-2xl
-        border border-slate-200
-        bg-white p-5 shadow-sm
-        transition-shadow duration-300
-        hover:shadow-md
+        @container flex min-h-[360px]
+        w-full min-w-0 flex-col
+        rounded-xl border border-[#D7E0ED]
+        bg-white p-4
+        shadow-[0_2px_5px_rgba(15,23,42,0.05)]
+        transition-[border-color,box-shadow]
+        duration-300 ease-out
+        hover:border-violet-200
+        hover:shadow-[0_4px_16px_rgba(124,58,237,0.06)]
         motion-reduce:transition-none
       "
     >
 
       {/* Chart Header */}
 
-      <header className="mb-4 min-h-[64px]">
+      <header className="
+        mb-3 flex flex-wrap items-start
+        justify-between gap-2
+      ">
 
-        <h2 className="
-          text-base font-semibold
-          text-slate-900
-        ">
-          License Availability &amp; Overallocation
-        </h2>
+        <div className="min-w-0">
 
-        <p className="
-          mt-1 text-xs leading-relaxed
-          text-slate-500
-        ">
-          Available capacity and allocation
-          shortages by Teams Premium product.
-        </p>
+          <h2 className="
+            text-[15px] font-bold
+            text-slate-900
+          ">
+            License Availability &amp; Overallocation
+          </h2>
+
+          <p className="
+            mt-1 text-xs leading-relaxed
+            text-slate-500
+          ">
+            Available capacity and allocation
+            shortages by product.
+          </p>
+
+        </div>
+
+        {hasData && (
+          <span className="
+            rounded-md border border-violet-100
+            bg-violet-50 px-2 py-1
+            text-[10px] font-medium
+            text-violet-700
+          ">
+            Capacity Analytics
+          </span>
+        )}
 
       </header>
 
-      {/* Loading State */}
+      {/* =================================
+          SECTION 06 - Loading State
+          ================================= */}
 
       {isLoading ? (
 
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
-            animate-pulse flex-col gap-4
-            motion-reduce:animate-none
+            flex min-h-[240px] flex-1
+            flex-col justify-center gap-4
           "
         >
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="
+            flex h-[190px]
+            items-end justify-center gap-5
+          ">
 
-            <div className="
-              h-16 rounded-xl bg-slate-100
-            "/>
+            {[75, 35, 50, 20].map(
+              (height, index) => (
 
-            <div className="
-              h-16 rounded-xl bg-slate-100
-            "/>
+                <div
+                  key={index}
+                  className="
+                    w-10 animate-pulse
+                    rounded-t-md bg-slate-100
+                    motion-reduce:animate-none
+                  "
+                  style={{
+                    height: `${height}%`,
+                  }}
+                />
+
+              ),
+            )}
 
           </div>
 
           <div className="
-            h-[240px] rounded-xl bg-slate-100
+            mx-auto h-3 w-40
+            animate-pulse rounded
+            bg-slate-100
+            motion-reduce:animate-none
           "/>
 
           <span className="sr-only">
@@ -244,138 +275,115 @@ export default function TeamsPremiumLicenseAvailabilityChart({
 
         </div>
 
-      ) : hasData ? (
+      ) : !hasData ? (
 
-        <>
+        /* Unavailable State */
 
-          {/* Summary Metrics */}
+        <div
+          role="status"
+          className="
+            flex min-h-[240px] flex-1
+            flex-col items-center
+            justify-center gap-3
+            px-4 text-center
+          "
+        >
 
           <div className="
-            mb-4 grid grid-cols-2 gap-3
+            flex h-11 w-11 items-center
+            justify-center rounded-full
+            bg-slate-100 text-slate-500
           ">
 
-            <div className="
-              rounded-xl border
-              border-emerald-100
-              bg-emerald-50 p-3
-            ">
-
-              <p className="
-                text-xs font-medium
-                text-emerald-700
-              ">
-                Available Seats
-              </p>
-
-              <p className="
-                mt-1 text-2xl font-bold
-                tabular-nums text-emerald-700
-              ">
-                {formatCount(totalAvailable)}
-              </p>
-
-              <p className="
-                mt-1 text-[10px]
-                text-emerald-600
-              ">
-                Product-specific capacity
-              </p>
-
-            </div>
-
-            <div className="
-              rounded-xl border
-              border-amber-100
-              bg-amber-50 p-3
-            ">
-
-              <p className="
-                text-xs font-medium
-                text-amber-700
-              ">
-                Overallocated Seats
-              </p>
-
-              <p className="
-                mt-1 text-2xl font-bold
-                tabular-nums text-amber-700
-              ">
-                {formatCount(totalOverallocated)}
-              </p>
-
-              <p className="
-                mt-1 text-[10px]
-                text-amber-600
-              ">
-                Above enabled capacity
-              </p>
-
-            </div>
+            <AlertCircle
+              size={21}
+              aria-hidden="true"
+            />
 
           </div>
 
-          {/* =================================
-              SECTION 06 - Grouped Bar Chart
-              ================================= */}
+          <p className="
+            text-sm font-medium text-slate-700
+          ">
+            License availability unavailable
+          </p>
 
-          <div className="h-[240px] w-full min-w-0">
+          <p className="
+            max-w-xs text-xs leading-relaxed
+            text-slate-500
+          ">
+            {report.unavailableReason ??
+              "Verified Teams Premium inventory is unavailable."}
+          </p>
+
+        </div>
+
+      ) : (
+
+        <>
+
+          {/* =============================
+              SECTION 07 - Grouped Bar Chart
+              ============================= */}
+
+          <div className="
+            h-[210px] w-full min-w-0
+          ">
 
             <ResponsiveContainer
               width="100%"
               height="100%"
+              minWidth={0}
             >
 
               <BarChart
                 data={chartData}
                 margin={{
-                  top: 22,
-                  right: 12,
-                  left: -12,
-                  bottom: 8,
+                  top: 18,
+                  right: 8,
+                  left: 0,
+                  bottom: 0,
                 }}
                 barGap={6}
-                barCategoryGap="30%"
+                barCategoryGap="24%"
               >
 
                 <CartesianGrid
                   stroke="#E2E8F0"
-                  strokeDasharray="3 3"
+                  strokeDasharray="4 4"
                   vertical={false}
                 />
 
                 <XAxis
                   dataKey="shortName"
+                  interval={0}
+                  height={30}
+                  tickMargin={8}
+                  axisLine={false}
+                  tickLine={false}
                   tick={{
                     fontSize: 11,
                     fill: "#64748B",
                   }}
-                  axisLine={false}
-                  tickLine={false}
-                  interval={0}
-                  tickMargin={10}
                 />
 
                 <YAxis
                   allowDecimals={false}
                   domain={[0, axisMaximum]}
+                  width={34}
+                  axisLine={false}
+                  tickLine={false}
                   tick={{
                     fontSize: 11,
                     fill: "#64748B",
                   }}
-                  axisLine={false}
-                  tickLine={false}
                 />
+
+                {/* Interactive Tooltip */}
 
                 <Tooltip
                   cursor={{
                     fill: "#F8FAFC",
-                  }}
-                  contentStyle={{
-                    borderRadius: "12px",
-                    border: "1px solid #E2E8F0",
-                    fontSize: "12px",
-                    boxShadow:
-                      "0 4px 12px rgba(15,23,42,0.08)",
                   }}
                   labelFormatter={(label) =>
                     chartData.find(
@@ -383,25 +391,44 @@ export default function TeamsPremiumLicenseAvailabilityChart({
                         item.shortName === String(label),
                     )?.productName ?? String(label)
                   }
+                  formatter={(value) =>
+                    formatCount(Number(value))
+                  }
+                  contentStyle={{
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid #D7E0ED",
+                    borderRadius: "8px",
+                    padding: "8px 12px",
+                    fontSize: "12px",
+                    boxShadow:
+                      "0 4px 12px rgba(15,23,42,0.08)",
+                  }}
+                  labelStyle={{
+                    color: "#0F172A",
+                    fontWeight: 600,
+                    marginBottom: 6,
+                  }}
                 />
 
                 <Legend
                   iconType="circle"
-                  iconSize={9}
+                  iconSize={8}
                   wrapperStyle={{
-                    fontSize: "11px",
-                    paddingTop: "12px",
+                    fontSize: 11,
+                    paddingTop: 4,
                   }}
                 />
+
+                {/* Available Seats */}
 
                 <Bar
                   dataKey="availableSeats"
                   name="Available"
                   fill="#10B981"
                   radius={[5, 5, 0, 0]}
-                  maxBarSize={42}
+                  maxBarSize={38}
                   isAnimationActive={animationEnabled}
-                  animationDuration={850}
+                  animationDuration={700}
                   animationBegin={100}
                   animationEasing="ease-out"
                 >
@@ -412,19 +439,27 @@ export default function TeamsPremiumLicenseAvailabilityChart({
                     fill="#059669"
                     fontSize={11}
                     fontWeight={600}
+                    offset={5}
+                    formatter={(value) =>
+                      Number(value) > 0
+                        ? formatCount(Number(value))
+                        : ""
+                    }
                   />
 
                 </Bar>
+
+                {/* Overallocated Seats */}
 
                 <Bar
                   dataKey="overallocatedSeats"
                   name="Overallocated"
                   fill="#F59E0B"
                   radius={[5, 5, 0, 0]}
-                  maxBarSize={42}
+                  maxBarSize={38}
                   isAnimationActive={animationEnabled}
-                  animationDuration={850}
-                  animationBegin={200}
+                  animationDuration={700}
+                  animationBegin={150}
                   animationEasing="ease-out"
                 >
 
@@ -434,6 +469,12 @@ export default function TeamsPremiumLicenseAvailabilityChart({
                     fill="#D97706"
                     fontSize={11}
                     fontWeight={600}
+                    offset={5}
+                    formatter={(value) =>
+                      Number(value) > 0
+                        ? formatCount(Number(value))
+                        : ""
+                    }
                   />
 
                 </Bar>
@@ -444,216 +485,187 @@ export default function TeamsPremiumLicenseAvailabilityChart({
 
           </div>
 
-          {/* =================================
-              SECTION 07 - Product Insights
-              ================================= */}
+          {/* =============================
+              SECTION 08 - Product Details
+              ============================= */}
 
           <div className="
-            mt-4 divide-y divide-slate-100
-            rounded-xl border border-slate-100
+            mt-3 min-w-0 overflow-x-auto
+            rounded-lg border border-slate-100
           ">
 
-            {report.items.map((item) => (
-
-              <div
-                key={item.productId}
-                className="
-                  flex flex-wrap items-center
-                  justify-between gap-3 p-3
-                "
-              >
-
-                <p className="
-                  min-w-0 flex-1 text-xs
-                  font-semibold text-slate-700
-                ">
-                  {item.productName}
-                </p>
-
-                <div className="
-                  flex shrink-0 items-center gap-3
-                ">
-
-                  <span className="
-                    text-xs font-medium
-                    text-emerald-700
-                  ">
-                    {formatCount(item.availableSeats)}
-                    {" available"}
-                  </span>
-
-                  <span className="
-                    text-xs font-medium
-                    text-amber-700
-                  ">
-                    {formatCount(item.overallocatedSeats)}
-                    {" excess"}
-                  </span>
-
-                </div>
-
-              </div>
-
-            ))}
-
-          </div>
-
-          {/* =================================
-              SECTION 08 - Allocation Alerts
-              ================================= */}
-
-          {overallocatedProducts.length > 0 ? (
-
-            <div className="
-              mt-4 flex items-start gap-2
-              rounded-xl border border-amber-100
-              bg-amber-50 p-3
+            <table className="
+              w-full border-collapse text-left
             ">
 
-              <AlertTriangle
-                size={18}
-                className="
-                  shrink-0 text-amber-600
-                "
-                aria-hidden="true"
-              />
+              <thead className="bg-slate-50">
 
-              <div>
-
-                <p className="
-                  text-xs font-semibold
-                  text-amber-800
+                <tr className="
+                  text-[11px] font-medium
+                  text-slate-500
                 ">
-                  Allocation review recommended
-                </p>
 
-                {overallocatedProducts.map((item) => (
+                  <th
+                    scope="col"
+                    className="px-3 py-2"
+                  >
+                    Product
+                  </th>
 
-                  <p
+                  <th
+                    scope="col"
+                    className="px-2 py-2 text-right"
+                  >
+                    Available
+                  </th>
+
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-right"
+                  >
+                    Excess
+                  </th>
+
+                </tr>
+
+              </thead>
+
+              <tbody className="
+                divide-y divide-slate-100
+              ">
+
+                {report.items.map((item) => (
+
+                  <tr
                     key={item.productId}
                     className="
-                      mt-1 text-xs leading-relaxed
-                      text-amber-700
+                      transition-colors
+                      hover:bg-violet-50/30
+                      motion-reduce:transition-none
                     "
                   >
-                    {item.productName} exceeds
-                    its enabled capacity by{" "}
-                    {formatCount(item.overallocatedSeats)}
-                    {" "}
-                    {item.overallocatedSeats === 1
-                      ? "seat"
-                      : "seats"}.
-                  </p>
+
+                    <td className="
+                      px-3 py-2.5 align-middle
+                    ">
+
+                      <p className="
+                        break-words text-xs
+                        font-medium text-slate-700
+                      ">
+                        {item.productName}
+                      </p>
+
+                      {item.overallocatedSeats > 0 && (
+
+                        <p className="
+                          mt-1 flex items-center gap-1
+                          text-[10px] font-medium
+                          text-amber-700
+                        ">
+
+                          <AlertTriangle
+                            size={12}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
+
+                          Capacity review recommended
+
+                        </p>
+
+                      )}
+
+                    </td>
+
+                    <td className={`
+                      px-2 py-2.5 text-right
+                      align-middle text-sm
+                      font-semibold tabular-nums
+                      ${
+                        item.availableSeats > 0
+                          ? "text-emerald-700"
+                          : "text-slate-500"
+                      }
+                    `}>
+
+                      {formatCount(item.availableSeats)}
+
+                    </td>
+
+                    <td className={`
+                      px-3 py-2.5 text-right
+                      align-middle text-sm
+                      font-semibold tabular-nums
+                      ${
+                        item.overallocatedSeats > 0
+                          ? "text-amber-700"
+                          : "text-slate-500"
+                      }
+                    `}>
+
+                      {formatCount(
+                        item.overallocatedSeats,
+                      )}
+
+                    </td>
+
+                  </tr>
 
                 ))}
 
-              </div>
+              </tbody>
 
-            </div>
+            </table>
 
-          ) : (
+          </div>
+
+          {/* =============================
+              SECTION 09 - Reporting Footer
+              ============================= */}
+
+          <footer className="mt-auto pt-4">
 
             <div className="
-              mt-4 flex items-start gap-2
-              rounded-xl border border-emerald-100
-              bg-emerald-50 p-3
+              flex flex-wrap items-center
+              justify-between gap-x-3 gap-y-1
+              border-t border-slate-100
+              pt-3 text-[11px]
+              leading-relaxed text-slate-500
             ">
 
-              <CheckCircle
-                size={18}
-                className="
-                  shrink-0 text-emerald-600
-                "
-                aria-hidden="true"
-              />
+              <span>
+                Snapshot:{" "}
+                {formatDate(report.snapshotDate)}
+              </span>
 
-              <p className="
-                text-xs leading-relaxed
-                text-emerald-700
-              ">
-                All reported Teams Premium products
-                are within their enabled license
-                capacity.
-              </p>
+              <span>
+                Capacity is product-specific.
+              </span>
 
             </div>
 
-          )}
+          </footer>
 
         </>
 
-      ) : (
-
-        /* Unavailable State */
-
-        <div
-          role="status"
-          className="
-            flex min-h-[280px] flex-1
-            flex-col items-center
-            justify-center px-4 text-center
-          "
-        >
-
-          <AlertCircle
-            size={32}
-            className="mb-3 text-slate-300"
-            aria-hidden="true"
-          />
-
-          <p className="
-            text-sm font-medium text-slate-600
-          ">
-            License availability unavailable
-          </p>
-
-          <p className="
-            mt-2 max-w-xs text-xs
-            leading-relaxed text-slate-400
-          ">
-            {report.unavailableReason ??
-              "Verified Teams Premium inventory is unavailable."}
-          </p>
-
-        </div>
-
       )}
-
-      {/* =================================
-          SECTION 09 - Source Information
-          ================================= */}
-
-      <footer className="
-        mt-auto border-t border-slate-100
-        pt-3
-      ">
-
-        {hasData && (
-
-          <p className="
-            mb-1 text-[11px] font-medium
-            text-slate-500
-          ">
-            Inventory snapshot:{" "}
-            {formatDate(report.snapshotDate)}
-          </p>
-
-        )}
-
-        <p className="
-          text-[11px] leading-relaxed
-          text-slate-400
-        ">
-          Availability and overallocation are
-          calculated separately for each license
-          product. Spare capacity is not assumed
-          to be transferable between products.
-          These metrics do not represent active
-          employee usage or financial savings.
-        </p>
-
-      </footer>
 
     </section>
   );
 }
+
+/* =========================================
+   Data Integrity Notes
+
+   - Validated backend inventory only.
+   - Product totals must reconcile.
+   - No fabricated or hardcoded metrics.
+   - Available capacity is SKU-specific.
+   - Overallocation remains visible.
+   - Spare capacity is not automatically
+     transferable between products.
+   - Allocation does not represent usage
+     or verified financial savings.
+   - Reduced motion support.
+   ========================================= */

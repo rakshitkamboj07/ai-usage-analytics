@@ -96,6 +96,10 @@ const LicenseUtilization = lazy(
    Implemented Application Routes
    ========================================= */
 
+const ExecutiveSummary = lazy(
+  () => import("../pages/executive-summary/ExecutiveSummary"),
+);
+
 const implementedRoutes = new Set<string>([
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
@@ -105,6 +109,7 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.APP_SURFACE_USAGE,
   APP_ROUTES.ADOPTION_ENGAGEMENT,
   APP_ROUTES.LICENSE_UTILIZATION,
+  APP_ROUTES.EXECUTIVE_SUMMARY,
 ]);
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
@@ -583,6 +588,36 @@ function ApplicationRoutes({
           {/* =================================
               Recommendations
               ================================= */}
+
+          <Route
+            path={APP_ROUTES.EXECUTIVE_SUMMARY}
+            element={
+              <LazyPage>
+                <ExecutiveSummary
+                  access={{
+                    enabled:
+                      previewAccessEnabled,
+
+                    cacheScope:
+                      cacheScope ?? "disabled",
+
+                    canViewCosts: false,
+
+                    isAdmin: false,
+
+                    canViewDepartmentLicenseDetail:
+                      false,
+
+                    canViewDepartmentAdoptionDetail:
+                      false,
+
+                    allowDepartmentAdoptionPreview:
+                      false,
+                  }}
+                />
+              </LazyPage>
+            }
+          />
 
           <Route
             path={APP_ROUTES.RECOMMENDATIONS}

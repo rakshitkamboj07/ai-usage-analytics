@@ -1,8 +1,5 @@
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 
 import {
   BarChart,
@@ -38,19 +35,15 @@ interface TeamsPremiumProductComparisonChartProps {
    SECTION 02 - Formatting Helpers
    ========================================= */
 
-const numberFormatter = new Intl.NumberFormat(
-  "en-US",
-);
+const numberFormatter =
+  new Intl.NumberFormat("en-US");
 
 function formatCount(value: number): string {
   return numberFormatter.format(value);
 }
 
 function formatDate(value: string): string {
-
-  const date = new Date(
-    `${value}T00:00:00Z`,
-  );
+  const date = new Date(`${value}T00:00:00Z`);
 
   if (!Number.isFinite(date.getTime())) {
     return "Unavailable";
@@ -73,15 +66,12 @@ export default function TeamsPremiumProductComparisonChart({
   isLoading = false,
 }: TeamsPremiumProductComparisonChartProps) {
 
-  /* =======================================
-     Reduced Motion Preference
-     ======================================= */
+  /* Reduced Motion Preference */
 
   const [animationEnabled, setAnimationEnabled] =
     useState(false);
 
   useEffect(() => {
-
     const preference = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     );
@@ -103,12 +93,9 @@ export default function TeamsPremiumProductComparisonChart({
         updatePreference,
       );
     };
-
   }, []);
 
-  /* =======================================
-     Validated Product Inventory
-     ======================================= */
+  /* Validated Product Inventory */
 
   const {
     items,
@@ -128,20 +115,14 @@ export default function TeamsPremiumProductComparisonChart({
     totalOverallocatedSeats !== null &&
     items.length > 0;
 
-  /* =======================================
-     Dynamic Chart Data
-     ======================================= */
+  /* Dynamic Chart Data */
 
   const chartData = hasData
     ? items.map((item) => ({
         productId: item.productId,
-
         productName: item.productName,
-
         shortName: item.shortName,
-
         enabledSeats: item.enabledSeats,
-
         consumedSeats: item.consumedSeats,
       }))
     : [];
@@ -161,16 +142,12 @@ export default function TeamsPremiumProductComparisonChart({
     Math.ceil(maxSeatCount * 1.2),
   );
 
-  /* =======================================
-     Render Chart
-     ======================================= */
-
   return (
     <section
       aria-label="Teams Premium Product-wise License Comparison"
       aria-busy={isLoading}
       className="
-        @container flex min-h-[460px]
+        @container flex min-h-[360px]
         w-full min-w-0 flex-col
         rounded-xl border border-[#D7E0ED]
         bg-white p-4
@@ -178,7 +155,7 @@ export default function TeamsPremiumProductComparisonChart({
         transition-[border-color,box-shadow]
         duration-300 ease-out
         hover:border-violet-200
-        hover:shadow-[0_4px_20px_rgba(124,58,237,0.08)]
+        hover:shadow-[0_4px_16px_rgba(124,58,237,0.06)]
         motion-reduce:transition-none
       "
     >
@@ -188,8 +165,7 @@ export default function TeamsPremiumProductComparisonChart({
           ================================= */}
 
       <header className="
-        mb-3 flex min-h-[64px]
-        flex-wrap items-start
+        mb-3 flex flex-wrap items-start
         justify-between gap-2
       ">
 
@@ -213,7 +189,6 @@ export default function TeamsPremiumProductComparisonChart({
         </div>
 
         {hasData && (
-
           <span className="
             rounded-md border border-violet-100
             bg-violet-50 px-2 py-1
@@ -222,7 +197,6 @@ export default function TeamsPremiumProductComparisonChart({
           ">
             Product Inventory
           </span>
-
         )}
 
       </header>
@@ -236,20 +210,18 @@ export default function TeamsPremiumProductComparisonChart({
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
+            flex min-h-[240px] flex-1
             flex-col justify-center gap-4
           "
         >
 
           <div className="
-            flex h-[220px]
-            items-end justify-center
-            gap-4
+            flex h-[190px]
+            items-end justify-center gap-4
           ">
 
             {[70, 50, 25, 35].map(
               (height, index) => (
-
                 <div
                   key={index}
                   className="
@@ -261,7 +233,6 @@ export default function TeamsPremiumProductComparisonChart({
                     height: `${height}%`,
                   }}
                 />
-
               ),
             )}
 
@@ -282,14 +253,12 @@ export default function TeamsPremiumProductComparisonChart({
 
       ) : !hasData ? (
 
-        /* ===============================
-           SECTION 06 - Unavailable State
-           =============================== */
+        /* Unavailable State */
 
         <div
           role="status"
           className="
-            flex min-h-[300px] flex-1
+            flex min-h-[240px] flex-1
             flex-col items-center
             justify-center gap-3
             px-4 text-center
@@ -301,12 +270,10 @@ export default function TeamsPremiumProductComparisonChart({
             justify-center rounded-full
             bg-slate-100 text-slate-500
           ">
-
             <AlertCircle
               size={21}
               aria-hidden="true"
             />
-
           </div>
 
           <p className="
@@ -331,25 +298,26 @@ export default function TeamsPremiumProductComparisonChart({
         <>
 
           {/* =============================
-              SECTION 07 - Grouped Bar Chart
+              SECTION 06 - Grouped Bar Chart
               ============================= */}
 
           <div className="
-            h-[240px] w-full min-w-0
+            h-[210px] w-full min-w-0
           ">
 
             <ResponsiveContainer
               width="100%"
               height="100%"
+              minWidth={0}
             >
 
               <BarChart
                 data={chartData}
                 margin={{
-                  top: 22,
-                  right: 12,
+                  top: 18,
+                  right: 8,
                   left: 0,
-                  bottom: 8,
+                  bottom: 0,
                 }}
                 barGap={6}
                 barCategoryGap="24%"
@@ -361,13 +329,11 @@ export default function TeamsPremiumProductComparisonChart({
                   stroke="#E2E8F0"
                 />
 
-                {/* Product Labels */}
-
                 <XAxis
                   dataKey="shortName"
                   interval={0}
-                  height={36}
-                  tickMargin={10}
+                  height={30}
+                  tickMargin={8}
                   axisLine={false}
                   tickLine={false}
                   tick={{
@@ -376,12 +342,10 @@ export default function TeamsPremiumProductComparisonChart({
                   }}
                 />
 
-                {/* License Counts */}
-
                 <YAxis
                   allowDecimals={false}
                   domain={[0, axisMaximum]}
-                  width={42}
+                  width={34}
                   axisLine={false}
                   tickLine={false}
                   tick={{
@@ -397,18 +361,15 @@ export default function TeamsPremiumProductComparisonChart({
                     fill: "#F5F3FF",
                   }}
                   labelFormatter={(label) => {
-
-                    const product =
-                      chartData.find(
-                        (item) =>
-                          item.shortName === label,
-                      );
+                    const product = chartData.find(
+                      (item) =>
+                        item.shortName === label,
+                    );
 
                     return (
                       product?.productName ??
                       String(label)
                     );
-
                   }}
                   formatter={(value) =>
                     formatCount(Number(value))
@@ -429,75 +390,65 @@ export default function TeamsPremiumProductComparisonChart({
                   }}
                 />
 
-                {/* Chart Legend */}
-
                 <Legend
                   iconType="circle"
                   iconSize={8}
                   wrapperStyle={{
                     fontSize: 11,
-                    paddingTop: 8,
+                    paddingTop: 4,
                   }}
                 />
 
-                {/* Enabled License Bars */}
+                {/* Enabled Licenses */}
 
                 <Bar
                   dataKey="enabledSeats"
                   name="Enabled Licenses"
                   fill="#7C3AED"
                   radius={[5, 5, 0, 0]}
-                  maxBarSize={40}
+                  maxBarSize={38}
                   animationBegin={100}
-                  animationDuration={850}
+                  animationDuration={700}
                   animationEasing="ease-out"
-                  isAnimationActive={
-                    animationEnabled
-                  }
+                  isAnimationActive={animationEnabled}
                   activeBar={{
                     fill: "#6D28D9",
                   }}
                 >
-
                   <LabelList
                     dataKey="enabledSeats"
                     position="top"
                     fill="#6D28D9"
                     fontSize={11}
                     fontWeight={600}
-                    offset={6}
+                    offset={5}
                   />
-
                 </Bar>
 
-                {/* Assigned License Bars */}
+                {/* Assigned Licenses */}
 
                 <Bar
                   dataKey="consumedSeats"
                   name="Assigned Licenses"
                   fill="#38BDF8"
                   radius={[5, 5, 0, 0]}
-                  maxBarSize={40}
-                  animationBegin={200}
-                  animationDuration={850}
+                  maxBarSize={38}
+                  animationBegin={150}
+                  animationDuration={700}
                   animationEasing="ease-out"
-                  isAnimationActive={
-                    animationEnabled
-                  }
+                  isAnimationActive={animationEnabled}
                   activeBar={{
                     fill: "#0284C7",
                   }}
                 >
-
                   <LabelList
                     dataKey="consumedSeats"
                     position="top"
                     fill="#0284C7"
                     fontSize={11}
                     fontWeight={600}
-                    offset={6}
+                    offset={5}
                   />
-
                 </Bar>
 
               </BarChart>
@@ -507,204 +458,166 @@ export default function TeamsPremiumProductComparisonChart({
           </div>
 
           {/* =============================
-              SECTION 08 - Product Details
+              SECTION 07 - Product Comparison
               ============================= */}
 
           <div className="
-            mt-3 space-y-2
+            mt-3 min-w-0 overflow-x-auto
+            rounded-lg border border-slate-100
           ">
 
-            {items.map((item) => (
+            <table className="
+              w-full border-collapse text-left
+            ">
 
-              <div
-                key={item.productId}
-                className="
-                  rounded-lg border
-                  border-slate-100
-                  bg-slate-50/50 px-3 py-2.5
-                  transition-colors
-                  hover:border-violet-100
-                  hover:bg-violet-50/40
-                  motion-reduce:transition-none
-                "
-              >
+              <thead className="bg-slate-50">
 
-                <div className="
-                  flex flex-wrap items-center
-                  justify-between gap-2
+                <tr className="
+                  text-[11px] font-medium
+                  text-slate-500
                 ">
 
-                  <span className="
-                    min-w-0 break-words
-                    text-xs font-semibold
-                    text-slate-700
-                  ">
-                    {item.productName}
-                  </span>
+                  <th
+                    scope="col"
+                    className="px-3 py-2"
+                  >
+                    Product
+                  </th>
 
-                  {item.overallocatedSeats > 0 && (
+                  <th
+                    scope="col"
+                    className="
+                      px-2 py-2 text-right
+                    "
+                  >
+                    Enabled
+                  </th>
 
-                    <span className="
-                      inline-flex items-center
-                      gap-1 rounded-md
-                      bg-orange-50 px-2 py-1
-                      text-[10px] font-medium
-                      text-orange-700
+                  <th
+                    scope="col"
+                    className="
+                      px-3 py-2 text-right
+                    "
+                  >
+                    Assigned
+                  </th>
+
+                </tr>
+
+              </thead>
+
+              <tbody className="
+                divide-y divide-slate-100
+              ">
+
+                {items.map((item) => (
+
+                  <tr
+                    key={item.productId}
+                    className="
+                      transition-colors
+                      hover:bg-violet-50/30
+                      motion-reduce:transition-none
+                    "
+                  >
+
+                    <td className="
+                      px-3 py-2.5
+                      align-middle
                     ">
 
-                      <AlertTriangle
-                        size={11}
-                        aria-hidden="true"
-                      />
+                      <p className="
+                        break-words text-xs
+                        font-medium text-slate-700
+                      ">
+                        {item.productName}
+                      </p>
 
-                      Overallocated
+                      {item.overallocatedSeats > 0 && (
 
-                    </span>
+                        <p className="
+                          mt-1 flex items-center
+                          gap-1 text-[10px]
+                          font-medium text-amber-700
+                        ">
 
-                  )}
+                          <AlertTriangle
+                            size={12}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
 
-                </div>
+                          {formatCount(
+                            item.overallocatedSeats,
+                          )}
+                          {" "}
+                          {item.overallocatedSeats === 1
+                            ? "seat"
+                            : "seats"}
+                          {" overallocated"}
 
-                <div className="
-                  mt-2 grid grid-cols-2
-                  gap-2
-                ">
+                        </p>
 
-                  <div>
+                      )}
 
-                    <p className="
-                      text-[10px]
-                      text-slate-500
-                    ">
-                      Enabled Licenses
-                    </p>
+                    </td>
 
-                    <p className="
-                      mt-0.5 text-sm
-                      font-bold tabular-nums
+                    <td className="
+                      px-2 py-2.5 text-right
+                      align-middle text-sm
+                      font-semibold tabular-nums
                       text-violet-700
                     ">
-                      {formatCount(
-                        item.enabledSeats,
-                      )}
-                    </p>
+                      {formatCount(item.enabledSeats)}
+                    </td>
 
-                  </div>
-
-                  <div>
-
-                    <p className="
-                      text-[10px]
-                      text-slate-500
+                    <td className="
+                      px-3 py-2.5 text-right
+                      align-middle text-sm
+                      font-semibold tabular-nums
+                      text-sky-700
                     ">
-                      Assigned Licenses
-                    </p>
+                      {formatCount(item.consumedSeats)}
+                    </td>
 
-                    <p className="
-                      mt-0.5 text-sm
-                      font-bold tabular-nums
-                      text-sky-600
-                    ">
-                      {formatCount(
-                        item.consumedSeats,
-                      )}
-                    </p>
+                  </tr>
 
-                  </div>
+                ))}
 
-                </div>
+              </tbody>
 
-              </div>
-
-            ))}
+            </table>
 
           </div>
 
           {/* =============================
-              SECTION 09 - Inventory Totals
-              ============================= */}
-
-          <div className="
-            mt-4 grid grid-cols-2
-            gap-2 border-t
-            border-slate-100 pt-3
-          ">
-
-            <div className="
-              rounded-lg border
-              border-violet-100
-              bg-violet-50/50 p-2.5
-            ">
-
-              <p className="
-                text-[10px] font-medium
-                text-slate-500
-              ">
-                Total Enabled
-              </p>
-
-              <p className="
-                mt-1 text-lg font-bold
-                tabular-nums text-violet-700
-              ">
-                {totalEnabledSeats !== null
-                  ? formatCount(totalEnabledSeats)
-                  : "—"}
-              </p>
-
-            </div>
-
-            <div className="
-              rounded-lg border
-              border-sky-100
-              bg-sky-50/50 p-2.5
-            ">
-
-              <p className="
-                text-[10px] font-medium
-                text-slate-500
-              ">
-                Total Assigned
-              </p>
-
-              <p className="
-                mt-1 text-lg font-bold
-                tabular-nums text-sky-700
-              ">
-                {totalConsumedSeats !== null
-                  ? formatCount(totalConsumedSeats)
-                  : "—"}
-              </p>
-
-            </div>
-
-          </div>
-
-          {/* =============================
-              SECTION 10 - Reporting Footer
+              SECTION 08 - Reporting Footer
               ============================= */}
 
           <footer className="
             mt-auto pt-4
           ">
 
-            <p className="
-              text-[10px] leading-relaxed
-              text-slate-500
+            <div className="
+              flex flex-wrap items-center
+              justify-between gap-x-3 gap-y-1
+              border-t border-slate-100
+              pt-3 text-[11px]
+              leading-relaxed text-slate-500
             ">
-              Inventory snapshot:{" "}
-              {snapshotDate !== null
-                ? formatDate(snapshotDate)
-                : "Unavailable"}
-            </p>
 
-            <p className="
-              mt-1 text-[10px]
-              leading-relaxed text-slate-400
-            ">
-              Product-level license assignments
-              do not represent active employee usage.
-            </p>
+              <span>
+                Snapshot:{" "}
+                {snapshotDate !== null
+                  ? formatDate(snapshotDate)
+                  : "Unavailable"}
+              </span>
+
+              <span>
+                Allocation, not active usage.
+              </span>
+
+            </div>
 
           </footer>
 
@@ -719,18 +632,11 @@ export default function TeamsPremiumProductComparisonChart({
 /* =========================================
    Data Integrity Notes
 
-   - Uses validated Teams Premium mapper.
-
-   - Displays individual license products.
-
-   - No mock or hardcoded inventory counts.
-
-   - Supports assigned counts above capacity.
-
-   - Totals reconcile with dashboard KPIs.
-
-   - Supports reduced motion preferences.
-
+   - Validated backend product inventory.
+   - No mock or fabricated metrics.
+   - Individual SKU comparison.
+   - Overallocation remains visible.
+   - Assigned seats may exceed capacity.
+   - Reduced motion support.
    - No employee-level activity information.
-
    ========================================= */
