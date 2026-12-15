@@ -291,6 +291,72 @@ export function useDashboardOverview(
    Seat Optimization Historical Inventory
    ========================================= */
 
+/* =========================================
+   Data Sources Monitoring Hook
+
+   Session-specific operational analytics.
+   Automatic refresh every five minutes.
+   No background refresh.
+   No automatic retries after failures.
+   ========================================= */
+
+export function useDataSources(
+  options: AnalyticsQueryOptions = {},
+) {
+
+  const enabled =
+    isQueryEnabled(options);
+
+  const cacheScope = enabled
+    ? resolveCacheScope(options)
+    : "disabled";
+
+  return useQuery({
+
+    queryKey: [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "data-sources",
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getDataSources({
+        signal,
+      }),
+
+    enabled,
+
+    staleTime: 5 * 60 * 1000,
+
+    gcTime: 0,
+
+    retry: false,
+
+    retryOnMount: false,
+
+    placeholderData: undefined,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+  });
+}
+
+
 export function useSeatOptimizationHistory(
   options: AnalyticsQueryOptions = {},
   days: SeatHistoryDays = 30,

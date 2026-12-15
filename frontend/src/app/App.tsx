@@ -83,6 +83,10 @@ const SeatOptimization = lazy(
   () => import("../pages/seat-optimization/SeatOptimization"),
 );
 
+const DataSources = lazy(
+  () => import("../pages/data-sources/DataSources"),
+);
+
 const implementedRoutes = new Set<string>([
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
@@ -90,6 +94,7 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.RECOMMENDATIONS,
   APP_ROUTES.EXECUTIVE_SUMMARY,
   APP_ROUTES.SEAT_OPTIMIZATION,
+  APP_ROUTES.DATA_SOURCES,
   APP_ROUTES.USERS_DEPARTMENTS,
   APP_ROUTES.APP_SURFACE_USAGE,
   APP_ROUTES.ADOPTION_ENGAGEMENT,
@@ -616,6 +621,22 @@ function ApplicationRoutes({
                   enabled={previewAccessEnabled}
                   cacheScope={cacheScope ?? "disabled"}
                   canViewCosts={false}
+                />
+              </LazyPage>
+            }
+          />
+
+          {/* =================================
+              Data Sources
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.DATA_SOURCES}
+            element={
+              <LazyPage>
+                <DataSources
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
                 />
               </LazyPage>
             }

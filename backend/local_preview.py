@@ -343,6 +343,64 @@ def dashboard_trends(
     return get_dashboard_trends(db)
 
 
+# ==========================================
+# Data Sources - Operational Monitoring
+# ==========================================
+
+
+from app.schemas.data_sources import (
+    DataSourcesReport,
+)
+
+from app.services.data_sources import (
+    get_data_sources,
+)
+
+
+@app.get(
+    "/api/v1/dashboard/data-sources",
+    response_model=DataSourcesReport,
+    dependencies=[
+        Depends(require_preview_access),
+    ],
+)
+def dashboard_data_sources(
+    response: Response,
+    db: Session = Depends(get_db),
+) -> DataSourcesReport:
+    """
+    Retrieve approved operational monitoring
+    information for the local analytics preview.
+
+    This endpoint performs read-only operations
+    and does not trigger synchronization.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+
+    try:
+
+        return get_data_sources(db)
+
+    except PermissionError:
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Analytics data release "
+                "is not available."
+            ),
+            headers={
+                "Cache-Control": "no-store",
+            },
+        ) from None
+
+
+# ==========================================
+# Seat Optimization History
+# ==========================================
+
+
 from app.schemas.seat_optimization_history import (
     SeatOptimizationHistoryReport,
 )

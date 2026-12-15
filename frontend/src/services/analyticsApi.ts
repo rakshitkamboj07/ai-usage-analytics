@@ -1,3 +1,5 @@
+import type { DataSourcesReport } from "../pages/data-sources/dataSources.types";
+
 import type {
   SeatOptimizationHistoryReport,
   SeatHistoryDays,
@@ -224,6 +226,29 @@ async function getDashboardTrends(
    Standard backend privacy suppression
    remains enforced.
    ========================================= */
+
+/* =========================================
+   Data Sources - Operational Monitoring
+
+   GET /api/v1/dashboard/data-sources
+
+   Read-only analytics endpoint.
+   Existing authentication and privacy
+   controls remain authoritative.
+   ========================================= */
+
+async function getDataSources(
+  options: AnalyticsRequestOptions = {},
+): Promise<ApiResponse<DataSourcesReport>> {
+
+  return requestAnalytics(
+    "/dashboard/data-sources",
+    {
+      signal: options.signal,
+    },
+  );
+}
+
 
 async function getSeatOptimizationHistory(
   options: AnalyticsRequestOptions = {},
@@ -484,6 +509,8 @@ export const analyticsApi = Object.freeze({
   getDashboardTrends,
 
   getLicenseHistory,
+
+  getDataSources,
 
   getSeatOptimizationHistory,
 

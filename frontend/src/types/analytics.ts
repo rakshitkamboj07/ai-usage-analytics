@@ -1,3 +1,5 @@
+import type { DataSourcesReport } from "../pages/data-sources/dataSources.types";
+
 import type {
   SeatOptimizationHistoryReport,
 } from "../pages/seat-optimization/seatOptimizationHistory.types";
@@ -566,6 +568,9 @@ export interface LicenseHistoryReport {
 }
 
 export interface AnalyticsEndpointResponses {
+  readonly "/dashboard/data-sources":
+    DataSourcesReport;
+
   readonly "/dashboard/seat-optimization/history":
     SeatOptimizationHistoryReport;
 

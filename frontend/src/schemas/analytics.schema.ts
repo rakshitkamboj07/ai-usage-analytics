@@ -1,3 +1,5 @@
+import { dataSourcesReportSchema } from "../pages/data-sources/dataSources.schema";
+
 import {
   seatOptimizationHistorySchema,
 } from "../pages/seat-optimization/seatOptimizationHistory.schema";
@@ -1773,6 +1775,9 @@ export const analyticsResponseSchemas =
 
     "/dashboard/trends":
       dashboardTrendsSchema,
+
+    "/dashboard/data-sources":
+      dataSourcesReportSchema,
 
     "/dashboard/seat-optimization/history":
       seatOptimizationHistorySchema,
