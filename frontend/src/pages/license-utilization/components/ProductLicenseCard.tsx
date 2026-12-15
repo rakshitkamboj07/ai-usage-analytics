@@ -267,18 +267,18 @@ export default function ProductLicenseCard({
 
       <div className="
         flex flex-1 flex-col
-        gap-5 p-5
+        gap-3 p-3
       ">
 
         {/* Product Identity */}
 
         <div className="
-          flex items-start gap-3
+          flex items-start gap-2
         ">
 
           <div
             className="
-              flex h-12 w-12
+              flex h-9 w-9
               shrink-0 items-center
               justify-center rounded-xl
             "
@@ -289,7 +289,7 @@ export default function ProductLicenseCard({
           >
 
             <ProductIcon
-              size={23}
+              size={18}
               strokeWidth={1.8}
               aria-hidden="true"
             />
@@ -315,10 +315,10 @@ export default function ProductLicenseCard({
 
             <span
               className={`
-                mt-2 inline-flex
+                mt-1 inline-flex
                 max-w-full items-center
                 gap-1.5 rounded-full
-                border px-2.5 py-1
+                border px-2 py-0.5
                 text-[10px] font-semibold
                 ${healthClasses}
               `}
@@ -349,12 +349,12 @@ export default function ProductLicenseCard({
         <div className="
           rounded-xl border
           border-slate-100
-          bg-slate-50/70 p-4
+          bg-slate-50/70 p-2.5
         ">
 
           <div className="
             flex flex-wrap items-end
-            justify-between gap-3
+            justify-between gap-2
           ">
 
             <div className="min-w-0">
@@ -367,12 +367,12 @@ export default function ProductLicenseCard({
               </p>
 
               <div className="
-                mt-2 flex flex-wrap
+                mt-1 flex flex-wrap
                 items-baseline gap-1.5
               ">
 
                 <span className="
-                  break-all text-3xl
+                  break-all text-xl
                   font-bold tracking-tight
                   tabular-nums text-slate-900
                 ">
@@ -397,7 +397,7 @@ export default function ProductLicenseCard({
             <div className="text-right">
 
               <p className="
-                text-xl font-bold
+                text-base font-bold
                 tracking-tight tabular-nums
               "
                 style={{
@@ -423,7 +423,7 @@ export default function ProductLicenseCard({
 
           {/* Dynamic Capacity Indicator */}
 
-          <div className="mt-4">
+          <div className="mt-2">
 
             {product.utilizationPercent !== null ? (
 
@@ -439,7 +439,7 @@ export default function ProductLicenseCard({
                   )
                 }
                 className="
-                  h-2.5 w-full overflow-hidden
+                  h-1.5 w-full overflow-hidden
                   rounded-full bg-slate-200
                 "
               >
@@ -465,14 +465,14 @@ export default function ProductLicenseCard({
             ) : (
 
               <div className="
-                h-2.5 w-full rounded-full
+                h-1.5 w-full rounded-full
                 bg-slate-200
               " />
 
             )}
 
             <div className="
-              mt-2 flex items-center
+              mt-1 flex items-center
               justify-between gap-2
               text-[10px] text-slate-500
             ">
@@ -486,7 +486,7 @@ export default function ProductLicenseCard({
             {hasOverallocation && (
 
               <p className="
-                mt-2 text-[11px]
+                mt-1 text-[11px]
                 font-medium text-red-600
               ">
 
@@ -520,9 +520,9 @@ export default function ProductLicenseCard({
               <div
                 key={metric.id}
                 className="
-                  min-w-0 rounded-xl
+                  min-w-0 rounded-lg
                   border border-slate-100
-                  bg-white p-3
+                  bg-white p-1.5
                 "
               >
 
@@ -551,8 +551,8 @@ export default function ProductLicenseCard({
                 </div>
 
                 <p className={`
-                  mt-2 break-words
-                  text-xl font-semibold
+                  mt-1 break-words
+                  text-base font-semibold
                   tracking-tight tabular-nums
                   ${metric.valueClasses}
                 `}>
@@ -571,13 +571,13 @@ export default function ProductLicenseCard({
         {/* Dynamic Product Insight */}
 
         <div className={`
-          flex items-start gap-2.5
-          rounded-xl border p-3
+          flex items-start gap-2
+          rounded-lg border p-2
           ${insightClasses}
         `}>
 
           <InsightIcon
-            size={17}
+            size={15}
             strokeWidth={1.8}
             className="mt-0.5 shrink-0"
             aria-hidden="true"

@@ -69,71 +69,100 @@ function AnalyticsKpiCard({
   loading,
 }: AnalyticsKpiCardProps) {
   return (
-    <div
+    <article
       className="
-        min-w-0 rounded-xl
-        border border-slate-200
-        bg-white p-4 shadow-sm
+        group relative
+        flex min-h-[78px] min-w-0
+        items-center gap-2.5
+        rounded-lg border border-slate-200
+        bg-white px-3 py-2.5
+        shadow-sm
         transition-all duration-200
+        hover:border-blue-200
         hover:shadow-md
       "
     >
-      <div className="flex items-start justify-between gap-3">
 
-        <div className="min-w-0">
+      {/* Compact Left Icon */}
 
-          <p className="text-xs font-medium text-slate-500">
-            {title}
+      <div
+        aria-hidden="true"
+        className="
+          flex h-9 w-9
+          shrink-0 items-center
+          justify-center rounded-lg
+          transition-transform duration-200
+          group-hover:scale-105
+        "
+        style={{
+          color: iconColor,
+          backgroundColor: iconBackground,
+        }}
+      >
+        <Icon
+          size={18}
+          strokeWidth={2}
+        />
+      </div>
+
+      {/* KPI Content */}
+
+      <div className="min-w-0 flex-1">
+
+        {/* Dynamic Metric Value */}
+
+        {loading ? (
+
+          <div
+            role="status"
+            aria-label="Loading metric"
+            className="
+              h-6 w-16
+              animate-pulse rounded
+              bg-slate-200
+            "
+          />
+
+        ) : (
+
+          <p
+            className="
+              break-words text-xl
+              font-bold leading-6
+              tracking-tight text-slate-900
+              tabular-nums
+            "
+          >
+            {value}
           </p>
 
-          {loading ? (
-            <div
-              className="
-                mt-3 h-8 w-20 animate-pulse
-                rounded-md bg-slate-200
-              "
-              role="status"
-              aria-label="Loading metric"
-            />
-          ) : (
-            <p
-              className="
-                mt-2 text-2xl font-bold
-                tracking-tight text-slate-900
-              "
-            >
-              {value}
-            </p>
-          )}
+        )}
 
-        </div>
+        {/* Metric Title */}
 
-        <div
+        <h3
           className="
-            flex h-10 w-10 shrink-0
-            items-center justify-center
-            rounded-xl
+            text-xs font-semibold
+            leading-4 text-slate-800
           "
-          style={{
-            color: iconColor,
-            backgroundColor: iconBackground,
-          }}
         >
-          <Icon size={20} strokeWidth={2} />
-        </div>
+          {title}
+        </h3>
+
+        {/* Supporting Description */}
+
+        <p
+          className="
+            mt-0.5 text-[11px]
+            leading-[14px] text-slate-500
+          "
+        >
+          {description}
+        </p>
 
       </div>
 
-      <p
-        className="
-          mt-3 text-[11px]
-          leading-relaxed text-slate-500
-        "
-      >
-        {description}
-      </p>
-
-    </div>
+    </article>
   );
 }
 
@@ -525,7 +554,7 @@ export default function UsersDepartments({
 
       <div
         className="
-          grid grid-cols-1 gap-4
+          grid grid-cols-1 gap-3
           sm:grid-cols-2
           xl:grid-cols-4
         "
@@ -534,7 +563,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Reported Copilot Users"
           value={formatCount(users.reportedUsers)}
-          description="Users included in the Copilot report"
+          description="Users in the Copilot report"
           icon={UsersRound}
           iconColor="#2563EB"
           iconBackground="#EFF6FF"
@@ -544,7 +573,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Active Copilot Users"
           value={formatCount(users.activeUsers)}
-          description="Users with recorded Copilot activity"
+          description="Recorded Copilot activity"
           icon={UserCheck}
           iconColor="#0D9488"
           iconBackground="#F0FDFA"
@@ -554,7 +583,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Inactive Reported Users"
           value={formatCount(users.inactiveUsers)}
-          description="Reported users without recorded activity"
+          description="No recorded activity"
           icon={UserMinus}
           iconColor="#64748B"
           iconBackground="#F1F5F9"
@@ -564,7 +593,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Reported Copilot Adoption"
           value={formatPercentage(users.adoptionRate)}
-          description="Active users as a share of reported users"
+          description="Active / reported users"
           icon={TrendingUp}
           iconColor="#7C3AED"
           iconBackground="#F5F3FF"

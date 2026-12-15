@@ -431,6 +431,65 @@ def dashboard_department_licenses(
 # Local execution only
 # ==========================================
 
+
+# ==========================================
+# Cost Centres - Restricted Local Preview
+# ==========================================
+
+from app.api.v1.cost_centres import build_cost_centres_router
+
+
+def require_cost_centres_preview_access(
+    _: None = Depends(require_preview_access),
+) -> None:
+
+    if not department_detail_preview_approved():
+
+        raise HTTPException(
+            status_code=403,
+            detail="Cost Centres preview is unavailable.",
+            headers={
+                "Cache-Control": "no-store",
+            },
+        )
+
+
+app.include_router(
+    build_cost_centres_router(
+        require_cost_centres_preview_access,
+        preview=True,
+    ),
+    prefix="/api/v1",
+)
+
+
+
+# ==========================================
+# Recommendations - Local Preview
+# ==========================================
+
+from app.api.v1.recommendations import (
+    get_recommendations as get_preview_recommendations,
+)
+
+from app.schemas.recommendation import (
+    RecommendationReport,
+)
+
+
+app.add_api_route(
+    "/api/v1/recommendations",
+    endpoint=get_preview_recommendations,
+    methods=["GET"],
+    response_model=RecommendationReport,
+    dependencies=[
+        Depends(require_preview_access),
+    ],
+    tags=["recommendations"],
+    name="preview_recommendations",
+)
+
+
 if __name__ == "__main__":
 
     uvicorn.run(

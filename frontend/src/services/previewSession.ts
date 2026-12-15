@@ -1,9 +1,8 @@
-
 const PREVIEW_API_URL =
   "http://127.0.0.1:8001/api/v1";
 
 /* =========================================
-   Standard Preview Endpoints
+   01. Standard Preview Endpoints
    ========================================= */
 
 const ALLOWED_ENDPOINTS = new Set([
@@ -12,20 +11,32 @@ const ALLOWED_ENDPOINTS = new Set([
   "/dashboard/departments",
   "/dashboard/department-licenses",
   "/dashboard/license-history",
+  "/recommendations",
 ]);
 
 /* =========================================
-   Restricted Preview Endpoint
+   02. Restricted Adoption Endpoint
    ========================================= */
 
 const DEPARTMENT_ADOPTION_ENDPOINT =
   "/dashboard/department-adoption/detail";
 
-const SESSION_DURATION_MS = 30 * 60 * 1000;
+/* =========================================
+   03. Cost Centres Endpoints
+   ========================================= */
+
+const COST_CENTRES_OVERVIEW_ENDPOINT =
+  "/cost-centres/overview";
+
+const COST_CENTRE_EMPLOYEE_ENDPOINT =
+  /^\/cost-centres\/departments\/([1-9]\d{0,15})\/employees$/;
 
 /* =========================================
-   Preview Session
+   04. Session Configuration
    ========================================= */
+
+const SESSION_DURATION_MS =
+  30 * 60 * 1000;
 
 interface PreviewSession {
   readonly token: string;
@@ -37,31 +48,52 @@ interface PreviewSession {
 
 let session: PreviewSession | null = null;
 
+let expirationTimer:
+  ReturnType<typeof setTimeout> | null = null;
+
+const sessionListeners =
+  new Set<() => void>();
+
+function notifySessionListeners(): void {
+  for (const listener of sessionListeners) {
+    listener();
+  }
+}
+
+export function subscribePreviewSession(
+  listener: () => void,
+): () => void {
+  sessionListeners.add(listener);
+
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
 /* =========================================
-   Local Preview Configuration
+   05. Local Preview Configuration
    ========================================= */
 
 export function isPreviewEnabled(): boolean {
   return (
     import.meta.env.DEV &&
 
-    import.meta.env.VITE_LOCAL_PREVIEW_ENABLED === "true" &&
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_ENABLED ===
+      "true" &&
 
     (
-      window.location.origin === "http://localhost:5173" ||
+      window.location.origin ===
+        "http://localhost:5173" ||
 
-      window.location.origin === "http://127.0.0.1:5173"
+      window.location.origin ===
+        "http://127.0.0.1:5173"
     )
   );
 }
 
 /* =========================================
-   Restricted Adoption Preview Configuration
-
-   This flag only enables frontend requests.
-
-   It does not grant administrator access
-   or override backend privacy approval.
+   06. Department Adoption Preview
    ========================================= */
 
 export function isDepartmentAdoptionPreviewEnabled(): boolean {
@@ -69,35 +101,108 @@ export function isDepartmentAdoptionPreviewEnabled(): boolean {
     isPreviewEnabled() &&
 
     import.meta.env
-      .VITE_LOCAL_PREVIEW_DEPARTMENT_ADOPTION_ENABLED === "true"
+      .VITE_LOCAL_PREVIEW_DEPARTMENT_ADOPTION_ENABLED ===
+      "true"
   );
 }
 
 /* =========================================
-   Preview Endpoint Validation
+   07. Cost Centres Overview Preview
+
+   Backend authorization remains mandatory.
+   ========================================= */
+
+export function isCostCentresPreviewEnabled(): boolean {
+  return (
+    isPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_COST_CENTRES_ENABLED ===
+      "true"
+  );
+}
+
+/* =========================================
+   08. Employee Directory Preview
+
+   Employee-level requests require a
+   separate explicit frontend setting.
+   ========================================= */
+
+export function isCostCentreEmployeePreviewEnabled(): boolean {
+  return (
+    isCostCentresPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_COST_CENTRE_EMPLOYEES_ENABLED ===
+      "true"
+  );
+}
+
+/* =========================================
+   09. Employee Endpoint Validation
+
+   Only positive, safe integer department
+   identifiers are accepted.
+   ========================================= */
+
+function isCostCentreEmployeeEndpoint(
+  endpoint: string,
+): boolean {
+  const match =
+    COST_CENTRE_EMPLOYEE_ENDPOINT.exec(
+      endpoint,
+    );
+
+  if (!match || match[0] !== endpoint) {
+    return false;
+  }
+
+  const departmentId = Number(match[1]);
+
+  return (
+    Number.isSafeInteger(departmentId) &&
+    departmentId > 0
+  );
+}
+
+/* =========================================
+   10. Preview Endpoint Validation
    ========================================= */
 
 function isPreviewEndpointAllowed(
   endpoint: string,
 ): boolean {
-
   if (
-    endpoint === DEPARTMENT_ADOPTION_ENDPOINT
+    endpoint ===
+    DEPARTMENT_ADOPTION_ENDPOINT
   ) {
     return isDepartmentAdoptionPreviewEnabled();
+  }
+
+  if (
+    endpoint ===
+    COST_CENTRES_OVERVIEW_ENDPOINT
+  ) {
+    return isCostCentresPreviewEnabled();
+  }
+
+  if (
+    isCostCentreEmployeeEndpoint(endpoint)
+  ) {
+    return isCostCentreEmployeePreviewEnabled();
   }
 
   return ALLOWED_ENDPOINTS.has(endpoint);
 }
 
 /* =========================================
-   Start Preview Session
+   11. Start Preview Session
    ========================================= */
 
 export function startPreviewSession(
   suppliedToken: string,
 ): string {
-
   if (!isPreviewEnabled()) {
     throw new Error(
       "Local preview is disabled.",
@@ -106,10 +211,18 @@ export function startPreviewSession(
 
   const token = suppliedToken.trim();
 
-  if (!/^[A-Za-z0-9_-]{64}$/.test(token)) {
+  if (
+    !/^[A-Za-z0-9_-]{64}$/.test(token)
+  ) {
     throw new Error(
       "Invalid preview session token.",
     );
+  }
+
+  if (expirationTimer !== null) {
+    clearTimeout(expirationTimer);
+
+    expirationTimer = null;
   }
 
   const cacheScope =
@@ -124,25 +237,42 @@ export function startPreviewSession(
       Date.now() + SESSION_DURATION_MS,
   };
 
+  expirationTimer = setTimeout(() => {
+    if (
+      session?.cacheScope === cacheScope
+    ) {
+      clearPreviewSession();
+    }
+  }, SESSION_DURATION_MS);
+
+  notifySessionListeners();
+
   return cacheScope;
 }
 
 /* =========================================
-   Clear Preview Session
+   12. Clear Preview Session
    ========================================= */
 
 export function clearPreviewSession(): void {
+  if (expirationTimer !== null) {
+    clearTimeout(expirationTimer);
+
+    expirationTimer = null;
+  }
+
   session = null;
+
+  notifySessionListeners();
 }
 
 /* =========================================
-   Validate Active Preview Session
+   13. Validate Active Preview Session
    ========================================= */
 
 export function hasActivePreviewSession(
   cacheScope: string,
 ): boolean {
-
   if (!isPreviewEnabled()) {
     return false;
   }
@@ -152,27 +282,20 @@ export function hasActivePreviewSession(
   }
 
   if (Date.now() >= session.expiresAt) {
-
-    clearPreviewSession();
-
     return false;
   }
 
-  return (
-    cacheScope === session.cacheScope
-  );
+  return session.cacheScope === cacheScope;
 }
 
 /* =========================================
-   Preview Request Authorization
+   14. Preview Authorization
    ========================================= */
 
 export function getPreviewAuthorization(
   baseUrl: string,
-
   endpoint: string,
 ): string {
-
   if (
     !isPreviewEnabled() ||
 
@@ -187,10 +310,8 @@ export function getPreviewAuthorization(
 
   if (
     session === null ||
-
     Date.now() >= session.expiresAt
   ) {
-
     clearPreviewSession();
 
     throw new Error(
@@ -202,24 +323,19 @@ export function getPreviewAuthorization(
 }
 
 /* =========================================
-   Security and Privacy Notes
+   Security and Privacy
 
    - Development mode only.
    - Localhost origins only.
    - Fixed loopback backend URL.
    - Explicit endpoint allowlist.
-   - Restricted adoption disabled by default.
-   - Separate restricted preview flag.
+   - Separate employee preview setting.
+   - Separate adoption preview setting.
    - Session-specific cache scope.
    - Thirty-minute frontend session expiry.
-   - Backend session expiry remains authoritative.
+   - Backend session expiry is authoritative.
    - Tokens remain in memory.
-   - No persistent browser storage.
+   - No persistent browser token storage.
    - No production administrator impersonation.
-   - No additional Microsoft Graph credentials.
-   - Backend privacy approval remains mandatory.
-
-   Frontend preview configuration does not
-   establish authorization to restricted
-   organizational data.
+   - Backend access checks remain mandatory.
    ========================================= */

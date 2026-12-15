@@ -1,6 +1,6 @@
 /* =========================================================
    AI Usage Pulse
-   License Utilization - KPI Cards
+   License Utilization - Compact KPI Cards
    ========================================================= */
 
 import {
@@ -30,24 +30,17 @@ import {
 
 
 /* =========================================================
-   SECTION 01 - KPI Card Configuration
+   SECTION 01 - KPI Configuration
    ========================================================= */
 
 interface KpiCardConfig {
   readonly id: string;
-
   readonly title: string;
-
   readonly value: NullableNumber;
-
   readonly description: string;
-
   readonly icon: LucideIcon;
-
   readonly iconClasses: string;
-
   readonly valueClasses: string;
-
   readonly percentage?: boolean;
 }
 
@@ -95,7 +88,7 @@ export default function LicenseKpiCards({
       icon: Layers3,
 
       iconClasses:
-        "bg-blue-50 text-blue-600",
+        "bg-blue-100 text-blue-600",
 
       valueClasses:
         "text-slate-900",
@@ -108,12 +101,12 @@ export default function LicenseKpiCards({
 
       value: data.totalAssignedSeats,
 
-      description: "Total consumed license seats",
+      description: "Current license assignments",
 
       icon: UserCheck,
 
       iconClasses:
-        "bg-emerald-50 text-emerald-600",
+        "bg-violet-100 text-violet-600",
 
       valueClasses:
         "text-slate-900",
@@ -126,15 +119,15 @@ export default function LicenseKpiCards({
 
       value: data.totalAvailableSeats,
 
-      description: "Unassigned enabled capacity",
+      description: "Available product capacity",
 
       icon: UserPlus,
 
       iconClasses:
-        "bg-cyan-50 text-cyan-600",
+        "bg-emerald-100 text-emerald-600",
 
       valueClasses:
-        "text-cyan-700",
+        "text-slate-900",
     },
 
     {
@@ -144,15 +137,15 @@ export default function LicenseKpiCards({
 
       value: data.utilizationPercent,
 
-      description: "Assigned seats / enabled seats",
+      description: "Assigned / enabled seats",
 
       icon: ChartPie,
 
       iconClasses:
-        "bg-violet-50 text-violet-600",
+        "bg-teal-100 text-teal-600",
 
       valueClasses:
-        "text-violet-700",
+        "text-slate-900",
 
       percentage: true,
     },
@@ -169,8 +162,8 @@ export default function LicenseKpiCards({
       icon: TriangleAlert,
 
       iconClasses: hasOverallocation
-        ? "bg-red-50 text-red-600"
-        : "bg-slate-100 text-slate-500",
+        ? "bg-red-100 text-red-600"
+        : "bg-orange-100 text-orange-600",
 
       valueClasses: hasOverallocation
         ? "text-red-600"
@@ -189,7 +182,7 @@ export default function LicenseKpiCards({
       icon: Package,
 
       iconClasses:
-        "bg-indigo-50 text-indigo-600",
+        "bg-sky-100 text-sky-600",
 
       valueClasses:
         "text-slate-900",
@@ -198,7 +191,7 @@ export default function LicenseKpiCards({
 
 
   /* =======================================================
-     SECTION 04 - Status Description
+     SECTION 04 - Status Handling
      ======================================================= */
 
   const statusMessage = isLoading
@@ -213,7 +206,7 @@ export default function LicenseKpiCards({
 
 
   /* =======================================================
-     SECTION 05 - Component Layout
+     SECTION 05 - Main Layout
      ======================================================= */
 
   return (
@@ -221,63 +214,77 @@ export default function LicenseKpiCards({
     <section
       aria-labelledby="license-overview-heading"
       aria-busy={isLoading}
-      className="w-full space-y-4"
+      className="w-full space-y-3"
     >
 
-      {/* Section Header */}
+      {/* Compact Section Header */}
 
-      <div className="
-        flex flex-col gap-2
-        sm:flex-row
-        sm:items-center
-        sm:justify-between
-      ">
+      <div
+        className="
+          flex flex-col gap-2
+          sm:flex-row
+          sm:items-center
+          sm:justify-between
+        "
+      >
 
-        <div>
+        <div className="min-w-0">
 
           <h2
             id="license-overview-heading"
             className="
-              text-lg font-semibold
+              text-base font-semibold
               tracking-tight text-slate-900
             "
           >
             License Overview
           </h2>
 
-          <p className="
-            mt-1 text-xs
-            leading-relaxed text-slate-500
-          ">
+          <p
+            className="
+              mt-0.5 text-xs
+              leading-4 text-slate-500
+            "
+          >
             Organization-level license allocation
             and capacity metrics.
           </p>
 
         </div>
 
-        <div className="
-          inline-flex w-fit items-center
-          gap-2 rounded-lg
-          border border-slate-200
-          bg-white px-3 py-2
-          text-xs font-medium text-slate-500
-        ">
+
+        {/* Inventory Snapshot */}
+
+        <div
+          className="
+            inline-flex w-fit shrink-0
+            items-center gap-1.5
+            rounded-lg border border-slate-200
+            bg-white px-2.5 py-1.5
+            text-[11px] font-medium
+            text-slate-600 shadow-sm
+          "
+        >
 
           <CalendarDays
-            size={14}
+            size={13}
+            strokeWidth={1.8}
             className="shrink-0 text-slate-400"
             aria-hidden="true"
           />
 
           <span>
+
             Snapshot:{" "}
-            <span className="text-slate-700">
+
+            <span className="text-slate-800">
 
               {isAvailable
                 ? formatSnapshotDate(data.snapshotDate)
                 : "N/A"}
 
             </span>
+
           </span>
 
         </div>
@@ -285,7 +292,9 @@ export default function LicenseKpiCards({
       </div>
 
 
-      {/* Loading and Availability Status */}
+      {/* ===================================================
+          SECTION 06 - Loading and Error States
+          =================================================== */}
 
       {statusMessage && (
 
@@ -294,7 +303,7 @@ export default function LicenseKpiCards({
           className={`
             flex items-center gap-2
             rounded-lg border
-            px-4 py-3 text-xs
+            px-3 py-2 text-xs
             ${
               isError
                 ? "border-red-200 bg-red-50 text-red-700"
@@ -306,7 +315,7 @@ export default function LicenseKpiCards({
           {isLoading ? (
 
             <LoaderCircle
-              size={16}
+              size={15}
               className="shrink-0 animate-spin"
               aria-hidden="true"
             />
@@ -314,7 +323,7 @@ export default function LicenseKpiCards({
           ) : (
 
             <CircleAlert
-              size={16}
+              size={15}
               className="shrink-0"
               aria-hidden="true"
             />
@@ -328,15 +337,18 @@ export default function LicenseKpiCards({
       )}
 
 
-      {/* Responsive KPI Grid */}
+      {/* ===================================================
+          SECTION 07 - Compact Responsive KPI Grid
+          =================================================== */}
 
-      <div className="
-        grid grid-cols-1
-        gap-4
-        sm:grid-cols-2
-        lg:grid-cols-3
-        2xl:grid-cols-6
-      ">
+      <div
+        className="
+          grid grid-cols-1
+          gap-3
+          sm:grid-cols-2
+          lg:grid-cols-3
+        "
+      >
 
         {cards.map((card) => {
 
@@ -357,127 +369,151 @@ export default function LicenseKpiCards({
             <article
               key={card.id}
               className={`
-                relative min-w-0
-                overflow-hidden rounded-xl
-                border bg-white
-                p-4 shadow-sm
-                transition-shadow duration-200
+                group relative
+                flex min-h-[78px] min-w-0
+                items-center gap-3
+                rounded-lg border
+                bg-white px-3 py-2.5
+                shadow-sm
+                transition-all duration-200
                 hover:shadow-md
                 ${
                   isOverallocationCard
-                    ? "border-red-200"
-                    : "border-slate-200"
+                    ? "border-red-200 hover:border-red-300"
+                    : "border-slate-200 hover:border-blue-200"
                 }
               `}
             >
 
-              {/* Card Title and Icon */}
+              {/* Left Icon */}
 
-              <div className="
-                flex items-start
-                justify-between gap-2
-              ">
-
-                <h3 className="
-                  min-w-0 text-xs
-                  font-medium leading-relaxed
-                  text-slate-500
-                ">
-                  {card.title}
-                </h3>
-
-                <div className={`
+              <div
+                className={`
                   flex h-9 w-9
                   shrink-0 items-center
                   justify-center rounded-lg
+                  transition-transform duration-200
+                  group-hover:scale-105
                   ${card.iconClasses}
-                `}>
+                `}
+              >
 
-                  <Icon
-                    size={18}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-
-                </div>
-
-              </div>
-
-
-              {/* Dynamic Metric Value */}
-
-              <div className="mt-3">
-
-                {isLoading ? (
-
-                  <div
-                    aria-label="Loading metric"
-                    className="
-                      h-8 w-20 animate-pulse
-                      rounded-md bg-slate-200
-                    "
-                  />
-
-                ) : (
-
-                  <p className={`
-                    break-words text-2xl
-                    font-bold tracking-tight
-                    tabular-nums
-                    ${
-                      isAvailable
-                        ? card.valueClasses
-                        : "text-slate-400"
-                    }
-                  `}>
-
-                    {displayValue}
-
-                  </p>
-
-                )}
+                <Icon
+                  size={18}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
 
               </div>
 
 
-              {/* Metric Description */}
+              {/* Metric Content */}
 
-              <p className="
-                mt-2 text-[11px]
-                leading-relaxed text-slate-500
-              ">
+              <div className="min-w-0 flex-1">
 
-                {card.description}
+                {/* Dynamic Value */}
 
-              </p>
+                <div
+                  className="
+                    flex min-h-6
+                    flex-wrap items-center
+                    gap-x-2 gap-y-0.5
+                  "
+                >
+
+                  {isLoading ? (
+
+                    <div
+                      aria-label="Loading metric"
+                      className="
+                        h-5 w-16
+                        animate-pulse rounded
+                        bg-slate-200
+                      "
+                    />
+
+                  ) : (
+
+                    <p
+                      className={`
+                        break-words text-xl
+                        font-bold leading-6
+                        tracking-tight tabular-nums
+                        ${
+                          isAvailable
+                            ? card.valueClasses
+                            : "text-slate-400"
+                        }
+                      `}
+                    >
+
+                      {displayValue}
+
+                    </p>
+
+                  )}
 
 
-              {/* Overallocation Indicator */}
+                  {/* Compact Overallocation Warning */}
 
-              {isOverallocationCard && (
+                  {isOverallocationCard && (
 
-                <div className="
-                  mt-3 inline-flex
-                  items-center gap-1.5
-                  rounded-md bg-red-50
-                  px-2 py-1
-                  text-[10px] font-semibold
-                  text-red-700
-                ">
+                    <span
+                      className="
+                        inline-flex items-center
+                        gap-1 rounded-full
+                        bg-red-50 px-1.5 py-0.5
+                        text-[10px] font-medium
+                        leading-3 text-red-700
+                      "
+                    >
 
-                  <span
-                    aria-hidden="true"
-                    className="
-                      h-1.5 w-1.5
-                      rounded-full bg-red-500
-                    "
-                  />
+                      <span
+                        aria-hidden="true"
+                        className="
+                          h-1.5 w-1.5
+                          rounded-full bg-red-500
+                        "
+                      />
 
-                  Capacity exceeded
+                      Capacity exceeded
+
+                    </span>
+
+                  )}
 
                 </div>
 
-              )}
+
+                {/* Metric Title */}
+
+                <h3
+                  className="
+                    text-xs font-semibold
+                    leading-4 text-slate-800
+                  "
+                >
+
+                  {card.title}
+
+                </h3>
+
+
+                {/* Supporting Description */}
+
+                <p
+                  className="
+                    mt-0.5 text-[11px]
+                    leading-[14px]
+                    text-slate-500
+                  "
+                >
+
+                  {card.description}
+
+                </p>
+
+              </div>
 
             </article>
 
@@ -488,21 +524,26 @@ export default function LicenseKpiCards({
       </div>
 
 
-      {/* Metric Interpretation */}
+      {/* ===================================================
+          SECTION 08 - Metric Interpretation
+          =================================================== */}
 
-      <p className="
-        text-[11px] leading-relaxed
-        text-slate-500
-      ">
+      <p
+        className="
+          text-[11px] leading-4
+          text-slate-500
+        "
+      >
 
-        License utilization represents seat
-        allocation, not actual employee activity.
+        License utilization measures seat allocation.
+        Employee activity is measured separately.
         Available and overallocated seats are
-        calculated separately for each product.
+        calculated independently for each product.
 
       </p>
 
     </section>
 
   );
+
 }

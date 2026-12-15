@@ -657,9 +657,9 @@ export default function LicenseUtilization({
 
           <div className="
             grid grid-cols-1
-            items-stretch gap-4
-            @min-[650px]:grid-cols-2
-            @min-[1050px]:grid-cols-3
+            items-stretch gap-3
+            @min-[560px]:grid-cols-2
+            @min-[860px]:grid-cols-3
           ">
 
             {products.map((product) => (

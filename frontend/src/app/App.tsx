@@ -96,6 +96,10 @@ const LicenseUtilization = lazy(
    Implemented Application Routes
    ========================================= */
 
+const CostCentres = lazy(
+  () => import("../pages/cost-centres/CostCentres"),
+);
+
 const ExecutiveSummary = lazy(
   () => import("../pages/executive-summary/ExecutiveSummary"),
 );
@@ -109,6 +113,7 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.APP_SURFACE_USAGE,
   APP_ROUTES.ADOPTION_ENGAGEMENT,
   APP_ROUTES.LICENSE_UTILIZATION,
+  APP_ROUTES.COST_CENTRES,
   APP_ROUTES.EXECUTIVE_SUMMARY,
 ]);
 
@@ -622,11 +627,14 @@ function ApplicationRoutes({
           <Route
             path={APP_ROUTES.RECOMMENDATIONS}
             element={
-              previewMode ? (
+              previewMode && !previewAccessEnabled ? (
                 <PreviewUnavailable />
               ) : (
                 <LazyPage>
-                  <Recommendations />
+                  <Recommendations
+                    enabled={previewAccessEnabled}
+                    cacheScope={cacheScope ?? "disabled"}
+                  />
                 </LazyPage>
               )
             }
@@ -713,6 +721,20 @@ function ApplicationRoutes({
             }
           />
 
+
+          <Route
+            path={APP_ROUTES.COST_CENTRES}
+            element={
+              <LazyPage>
+                <CostCentres
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                  isAdmin={false}
+                  allowLocalPreview={previewAccessEnabled}
+                />
+              </LazyPage>
+            }
+          />
 
           {/* =================================
               Remaining Unimplemented Routes

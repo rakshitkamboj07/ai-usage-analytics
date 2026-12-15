@@ -69,67 +69,97 @@ function UsageKpiCard({
   return (
     <article
       className="
-        min-w-0 rounded-xl
-        border border-slate-200
-        bg-white p-4 shadow-sm
-        transition-shadow duration-200
+        group relative
+        flex min-h-[78px] min-w-0
+        items-center gap-2.5
+        rounded-lg border border-slate-200
+        bg-white px-3 py-2.5
+        shadow-sm
+        transition-all duration-200
+        hover:border-blue-200
         hover:shadow-md
       "
     >
-      <div className="flex items-start justify-between gap-3">
 
-        <div className="min-w-0 flex-1">
+      {/* Compact Left Icon */}
 
-          <p className="text-xs font-medium text-slate-500">
-            {title}
-          </p>
+      <div
+        aria-hidden="true"
+        className="
+          flex h-9 w-9
+          shrink-0 items-center
+          justify-center rounded-lg
+          transition-transform duration-200
+          group-hover:scale-105
+        "
+        style={{
+          color: iconColor,
+          backgroundColor: iconBackground,
+        }}
+      >
+        <Icon
+          size={18}
+          strokeWidth={1.8}
+        />
+      </div>
 
-          {isLoading ? (
-            <div
-              className="
-                mt-2 h-8 w-24
-                animate-pulse rounded-md
-                bg-slate-100
-              "
-            />
-          ) : (
-            <p
-              className="
-                mt-2 break-words
-                text-2xl font-bold
-                tracking-tight text-slate-900
-              "
-            >
-              {value}
-            </p>
-          )}
+      {/* KPI Content */}
+
+      <div className="min-w-0 flex-1">
+
+        {/* Dynamic Metric Value */}
+
+        {isLoading ? (
+
+          <div
+            role="status"
+            aria-label="Loading metric"
+            className="
+              h-6 w-16
+              animate-pulse rounded
+              bg-slate-200
+            "
+          />
+
+        ) : (
 
           <p
             className="
-              mt-1 text-[11px]
-              leading-relaxed text-slate-500
+              break-words text-xl
+              font-bold leading-6
+              tracking-tight text-slate-900
+              tabular-nums
             "
           >
-            {description}
+            {value}
           </p>
 
-        </div>
+        )}
 
-        <div
+        {/* Metric Title */}
+
+        <h3
           className="
-            flex h-10 w-10 shrink-0
-            items-center justify-center
-            rounded-xl
+            text-xs font-semibold
+            leading-4 text-slate-800
           "
-          style={{
-            color: iconColor,
-            backgroundColor: iconBackground,
-          }}
         >
-          <Icon size={20} strokeWidth={1.8} />
-        </div>
+          {title}
+        </h3>
+
+        {/* Supporting Description */}
+
+        <p
+          className="
+            mt-0.5 text-[11px]
+            leading-[14px] text-slate-500
+          "
+        >
+          {description}
+        </p>
 
       </div>
+
     </article>
   );
 }
@@ -627,7 +657,7 @@ export default function AppSurfaceUsage({
       ),
 
       description:
-        "Active users during the reporting period",
+        "Active during this period",
 
       icon: UsersRound,
 
@@ -641,7 +671,7 @@ export default function AppSurfaceUsage({
       value: applicationCoverage,
 
       description:
-        "Categories with available observed counts",
+        "Categories with observed data",
 
       icon: LayoutGrid,
 
@@ -657,7 +687,7 @@ export default function AppSurfaceUsage({
       ),
 
       description:
-        "Recorded prompts across Copilot applications",
+        "Prompts across Copilot apps",
 
       icon: MessagesSquare,
 

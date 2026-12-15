@@ -20,6 +20,7 @@ from app.api.v1.recommendations import (
 )
 from app.api.v1.usage import router as usage_router
 from app.api.v1.cost import router as cost_router
+from app.api.v1.cost_centres import build_cost_centres_router
 
 
 router = APIRouter()
@@ -80,6 +81,22 @@ router.include_router(
 router.include_router(
     cost_router,
     dependencies=admin_analytics_access,
+)
+
+
+
+# ==========================================
+# Cost Centres - Administrator Analytics
+# ==========================================
+
+router.include_router(
+    build_cost_centres_router(
+        require_analytics_admin,
+        preview=False,
+    ),
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
 )
 
 
