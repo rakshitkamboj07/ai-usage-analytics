@@ -1,3 +1,8 @@
+import {
+  initializePreferences,
+  getPreferredLandingPage,
+  subscribeToPreferenceChanges,
+} from "../pages/settings/settings.preferences";
 
 import {
   lazy,
@@ -34,6 +39,8 @@ import {
 import {
   isPreviewEnabled,
   isDepartmentAdoptionPreviewEnabled,
+  isReportPreviewEnabled,
+  isReportGenerationEnabled,
   hasActivePreviewSession,
   startPreviewSession,
   clearPreviewSession,
@@ -87,7 +94,20 @@ const DataSources = lazy(
   () => import("../pages/data-sources/DataSources"),
 );
 
+const ReportExports = lazy(
+  () => import("../pages/report-exports/ReportExports"),
+);
+
+/* =========================================
+   Implemented Application Routes
+   ========================================= */
+
+const SettingsPage = lazy(
+  () => import("../pages/settings/Settings"),
+);
+
 const implementedRoutes = new Set<string>([
+  APP_ROUTES.SETTINGS,
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
   APP_ROUTES.TEAMS_PREMIUM,
@@ -99,6 +119,7 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.APP_SURFACE_USAGE,
   APP_ROUTES.ADOPTION_ENGAGEMENT,
   APP_ROUTES.LICENSE_UTILIZATION,
+  APP_ROUTES.REPORT_EXPORTS,
 ]);
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
@@ -384,17 +405,28 @@ function ApplicationRoutes({
 
   /* =======================================
      Restricted Adoption Preview
-
-     This enables frontend requests only.
-
-     Backend privacy approval and session
-     authorization remain mandatory.
      ======================================= */
 
   const departmentAdoptionPreviewEnabled =
     previewAccessEnabled &&
 
     isDepartmentAdoptionPreviewEnabled();
+
+  /* =======================================
+     Restricted Real-Data Report Preview
+
+     Frontend request permission only.
+
+     Backend approval remains mandatory.
+
+     Does not grant administrator access,
+     report generation or download access.
+     ======================================= */
+
+  const reportPreviewEnabled =
+    previewAccessEnabled &&
+
+    isReportPreviewEnabled();
 
   return (
     <BrowserRouter>
@@ -412,7 +444,7 @@ function ApplicationRoutes({
             index
             element={
               <Navigate
-                to={DEFAULT_ROUTE}
+                to={getPreferredLandingPage()}
                 replace
               />
             }
@@ -448,9 +480,6 @@ function ApplicationRoutes({
 
           {/* =================================
               Paid Copilot Dashboard
-
-              Restricted adoption preview
-              is enabled only on this page.
               ================================= */}
 
           <Route
@@ -518,7 +547,7 @@ function ApplicationRoutes({
           />
 
           {/* =================================
-              Recommendations
+              Executive Summary
               ================================= */}
 
           <Route
@@ -551,6 +580,10 @@ function ApplicationRoutes({
             }
           />
 
+          {/* =================================
+              Recommendations
+              ================================= */}
+
           <Route
             path={APP_ROUTES.RECOMMENDATIONS}
             element={
@@ -564,6 +597,9 @@ function ApplicationRoutes({
             }
           />
 
+          {/* =================================
+              Users and Departments
+              ================================= */}
 
           <Route
             path={APP_ROUTES.USERS_DEPARTMENTS}
@@ -577,6 +613,10 @@ function ApplicationRoutes({
             }
           />
 
+          {/* =================================
+              Application Surface Usage
+              ================================= */}
+
           <Route
             path={APP_ROUTES.APP_SURFACE_USAGE}
             element={
@@ -588,6 +628,10 @@ function ApplicationRoutes({
               </LazyPage>
             }
           />
+
+          {/* =================================
+              Adoption and Engagement
+              ================================= */}
 
           <Route
             path={APP_ROUTES.ADOPTION_ENGAGEMENT}
@@ -601,6 +645,10 @@ function ApplicationRoutes({
             }
           />
 
+          {/* =================================
+              License Utilization
+              ================================= */}
+
           <Route
             path={APP_ROUTES.LICENSE_UTILIZATION}
             element={
@@ -612,6 +660,10 @@ function ApplicationRoutes({
               </LazyPage>
             }
           />
+
+          {/* =================================
+              Seat Optimization
+              ================================= */}
 
           <Route
             path={APP_ROUTES.SEAT_OPTIMIZATION}
@@ -642,8 +694,54 @@ function ApplicationRoutes({
             }
           />
 
-          {allNavigationItems
-            .filter(
+          {/* =================================
+              Report Exports
+
+              Approved local sessions can request
+              real-data report preview metadata.
+
+              Full report operations remain
+              disabled until authorized access
+              is integrated.
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.REPORT_EXPORTS}
+            element={
+              <LazyPage>
+                <ReportExports
+                  key={cacheScope ?? "disabled"}
+                  enabled={reportPreviewEnabled && isReportGenerationEnabled()}
+                  previewEnabled={reportPreviewEnabled}
+                  canViewRecommendations={false}
+                />
+              </LazyPage>
+            }
+          />
+
+          {/* =================================
+              Remaining Unimplemented Routes
+              ================================= */}
+
+          <Route
+            path={APP_ROUTES.SETTINGS}
+            element={
+              <LazyPage>
+                <SettingsPage
+                  preview={previewMode}
+                  active={previewAccessEnabled}
+                  reports={reportPreviewEnabled}
+                  generation={
+                    reportPreviewEnabled &&
+                    isReportGenerationEnabled()
+                  }
+                  end={onEndSession}
+                />
+              </LazyPage>
+            }
+          />
+
+          {allNavigationItems.filter(
               (item) =>
                 !implementedRoutes.has(item.path),
             )
@@ -662,6 +760,10 @@ function ApplicationRoutes({
                 }
               />
             ))}
+
+          {/* =================================
+              Fallback Route
+              ================================= */}
 
           <Route
             path="*"
@@ -711,9 +813,6 @@ function LocalPreviewApplication() {
 
   /* =======================================
      Preview Session Expiration
-
-     Cancel active requests and clear
-     cached analytics when access expires.
      ======================================= */
 
   useEffect(() => {
@@ -812,6 +911,17 @@ function LocalPreviewApplication() {
    ========================================= */
 
 export default function App() {
+
+  useEffect(() => {
+
+    initializePreferences();
+
+    return subscribeToPreferenceChanges(
+      () => {},
+    );
+
+  }, []);
+
   if (isPreviewEnabled()) {
     return <LocalPreviewApplication />;
   }
@@ -825,3 +935,22 @@ export default function App() {
     </div>
   );
 }
+
+/* =========================================
+   Implementation Notes
+
+   - Existing application routes preserved.
+   - Existing dashboard layout preserved.
+   - Existing local session security preserved.
+   - Restricted adoption preview preserved.
+   - Independent report preview permission.
+   - Report preview disabled by default.
+   - Session-specific report component reset.
+   - No administrator impersonation.
+   - Report generation remains restricted.
+   - Report downloads remain restricted.
+   - Recommendations remain restricted.
+   - Backend approval remains mandatory.
+   - Microsoft Entra login remains separate.
+
+   ========================================= */

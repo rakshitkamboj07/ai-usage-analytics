@@ -1,4 +1,3 @@
-
 const PREVIEW_API_URL =
   "http://127.0.0.1:8001/api/v1";
 
@@ -17,11 +16,14 @@ const ALLOWED_ENDPOINTS = new Set([
 ]);
 
 /* =========================================
-   Restricted Preview Endpoint
+   Restricted Preview Endpoints
    ========================================= */
 
 const DEPARTMENT_ADOPTION_ENDPOINT =
   "/dashboard/department-adoption/detail";
+
+const REPORT_PREVIEW_ENDPOINT =
+  "/report-exports/preview";
 
 const SESSION_DURATION_MS = 30 * 60 * 1000;
 
@@ -31,9 +33,7 @@ const SESSION_DURATION_MS = 30 * 60 * 1000;
 
 interface PreviewSession {
   readonly token: string;
-
   readonly cacheScope: string;
-
   readonly expiresAt: number;
 }
 
@@ -58,12 +58,7 @@ export function isPreviewEnabled(): boolean {
 }
 
 /* =========================================
-   Restricted Adoption Preview Configuration
-
-   This flag only enables frontend requests.
-
-   It does not grant administrator access
-   or override backend privacy approval.
+   Restricted Adoption Preview
    ========================================= */
 
 export function isDepartmentAdoptionPreviewEnabled(): boolean {
@@ -76,8 +71,46 @@ export function isDepartmentAdoptionPreviewEnabled(): boolean {
 }
 
 /* =========================================
+   Restricted Report Preview
+
+   Frontend configuration only.
+   Backend approval remains mandatory.
+   ========================================= */
+
+export function isReportPreviewEnabled(): boolean {
+  return (
+    isPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_REPORT_EXPORTS_ENABLED === "true"
+  );
+}
+
+/* =========================================
    Preview Endpoint Validation
    ========================================= */
+
+export function isReportGenerationEnabled(): boolean {
+
+  return (
+
+    isReportPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_REPORT_GENERATION_ENABLED === "true"
+
+  );
+
+}
+
+
+/* =========================================
+   Report Export Endpoint Validation
+   ========================================= */
+
+const REPORT_ITEM =
+  /^\/report-exports\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/download)?$/;
+
 
 function isPreviewEndpointAllowed(
   endpoint: string,
@@ -87,6 +120,24 @@ function isPreviewEndpointAllowed(
     endpoint === DEPARTMENT_ADOPTION_ENDPOINT
   ) {
     return isDepartmentAdoptionPreviewEnabled();
+  }
+
+  if (
+    endpoint === REPORT_PREVIEW_ENDPOINT
+  ) {
+    return isReportPreviewEnabled();
+  }
+
+  if (
+    endpoint === "/report-exports/generate" ||
+
+    endpoint === "/report-exports/history" ||
+
+    REPORT_ITEM.test(endpoint)
+  ) {
+
+    return isReportGenerationEnabled();
+
   }
 
   return ALLOWED_ENDPOINTS.has(endpoint);
@@ -171,7 +222,6 @@ export function hasActivePreviewSession(
 
 export function getPreviewAuthorization(
   baseUrl: string,
-
   endpoint: string,
 ): string {
 
@@ -210,18 +260,17 @@ export function getPreviewAuthorization(
    - Localhost origins only.
    - Fixed loopback backend URL.
    - Explicit endpoint allowlist.
-   - Restricted adoption disabled by default.
-   - Separate restricted preview flag.
+   - Restricted adoption approval preserved.
+   - Restricted report preview flag.
+   - Report preview endpoint explicitly allowed.
+   - Report generation remains blocked.
+   - Report history remains blocked.
+   - Report downloads remain blocked.
    - Session-specific cache scope.
-   - Thirty-minute frontend session expiry.
-   - Backend session expiry remains authoritative.
+   - Thirty-minute session expiration.
    - Tokens remain in memory.
-   - No persistent browser storage.
    - No production administrator impersonation.
-   - No additional Microsoft Graph credentials.
+   - No persistent browser storage.
    - Backend privacy approval remains mandatory.
 
-   Frontend preview configuration does not
-   establish authorization to restricted
-   organizational data.
    ========================================= */

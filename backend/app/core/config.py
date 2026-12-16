@@ -1,7 +1,10 @@
 
 from pathlib import Path
 
-from pydantic import Field, model_validator
+import base64
+import binascii
+
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import (
     BaseSettings,
     SettingsConfigDict,
@@ -95,6 +98,131 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
 
     DEMO_DATA_ENABLED: bool = False
+
+    # =========================================
+    # Report Export Configuration
+    # =========================================
+
+    REPORT_EXPORT_ENABLED: bool = False
+
+    REPORT_EXPORT_STORAGE_DIR: Path | None = None
+
+    REPORT_EXPORT_ENCRYPTION_KEY: SecretStr | None = None
+
+    REPORT_EXPORT_RETENTION_HOURS: int | None = Field(
+        default=None,
+        ge=1,
+    )
+
+    PRIVACY_REPORT_EXPORT_RETENTION_APPROVED: bool = False
+
+    # =========================================
+    # Report Export Configuration Validation
+    # =========================================
+
+    @model_validator(mode="after")
+    def validate_report_export_configuration(
+        self,
+    ) -> "Settings":
+
+        directory = self.REPORT_EXPORT_STORAGE_DIR
+
+        if directory is not None:
+
+            if (
+                not directory.is_absolute()
+                or directory == directory.parent
+            ):
+                raise ValueError(
+                    "Report exports require a dedicated "
+                    "absolute storage directory."
+                )
+
+            if (
+                directory.is_symlink()
+                or getattr(
+                    directory,
+                    "is_junction",
+                    lambda: False,
+                )()
+            ):
+                raise ValueError(
+                    "Report storage cannot be a link."
+                )
+
+        if self.REPORT_EXPORT_ENCRYPTION_KEY is not None:
+
+            self.get_report_export_encryption_key()
+
+        if self.REPORT_EXPORT_ENABLED:
+
+            if not self.PRIVACY_LIVE_DATA_RELEASE_APPROVED:
+                raise ValueError(
+                    "Report exports require approved "
+                    "analytics data release."
+                )
+
+            if not self.PRIVACY_REPORT_EXPORT_RETENTION_APPROVED:
+                raise ValueError(
+                    "Report exports require an approved "
+                    "retention policy."
+                )
+
+            if directory is None:
+                raise ValueError(
+                    "Report storage directory is required."
+                )
+
+            if self.REPORT_EXPORT_ENCRYPTION_KEY is None:
+                raise ValueError(
+                    "Report encryption key is required."
+                )
+
+            if self.REPORT_EXPORT_RETENTION_HOURS is None:
+                raise ValueError(
+                    "Report retention duration is required."
+                )
+
+        return self
+
+    # =========================================
+    # Report Export Encryption Key
+    # =========================================
+
+    def get_report_export_encryption_key(
+        self,
+    ) -> bytes:
+
+        secret = self.REPORT_EXPORT_ENCRYPTION_KEY
+
+        if secret is None:
+            raise ValueError(
+                "Report encryption key is unavailable."
+            )
+
+        try:
+
+            decoded = base64.b64decode(
+                secret.get_secret_value(),
+                validate=True,
+            )
+
+        except (
+            ValueError,
+            binascii.Error,
+        ):
+
+            raise ValueError(
+                "Invalid report encryption key encoding."
+            ) from None
+
+        if len(decoded) != 32:
+            raise ValueError(
+                "Report encryption requires a 32-byte key."
+            )
+
+        return decoded
+
 
     # =========================================
     # General Privacy Controls

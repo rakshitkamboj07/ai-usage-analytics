@@ -1,4 +1,3 @@
-
 from app.models.user import User
 from app.models.department import Department
 from app.models.tool import Tool
@@ -16,6 +15,7 @@ from app.models.department_adoption_detail import DepartmentAdoptionDetail
 from app.models.license_pricing import LicensePricing
 from app.models.sync_history import SyncHistory
 from app.models.copilot_usage_trend import CopilotUsageTrend
+from app.models.report_export import ReportExport
 
 
 __all__ = [
@@ -36,4 +36,5 @@ __all__ = [
     "LicensePricing",
     "SyncHistory",
     "CopilotUsageTrend",
+    "ReportExport",
 ]
