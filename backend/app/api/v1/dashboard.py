@@ -1,4 +1,3 @@
-
 from fastapi import (
     APIRouter,
     Depends,
@@ -7,6 +6,7 @@ from fastapi import (
     Response,
     status,
 )
+
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -26,6 +26,14 @@ from app.schemas.license_history import (
     LicenseHistoryReport,
 )
 
+from app.schemas.seat_optimization_history import (
+    SeatOptimizationHistoryReport,
+)
+
+from app.schemas.data_sources import (
+    DataSourcesReport,
+)
+
 from app.services.dashboard import (
     get_dashboard_overview,
     get_dashboard_trends,
@@ -38,6 +46,14 @@ from app.services.dashboard import (
 
 from app.services.license_history import (
     get_license_history,
+)
+
+from app.services.seat_optimization_history import (
+    get_seat_optimization_history,
+)
+
+from app.services.data_sources import (
+    get_data_sources,
 )
 
 
@@ -134,7 +150,34 @@ def dashboard_trends(
 
 
 # =========================================
-# SECTION 04 - Historical License Inventory
+# SECTION 04 - Seat Optimization History
+# =========================================
+
+
+@router.get(
+    "/seat-optimization/history",
+    response_model=SeatOptimizationHistoryReport,
+)
+def dashboard_seat_optimization_history(
+    response: Response,
+    days: int = Query(
+        default=90,
+        ge=1,
+        le=90,
+    ),
+    db: Session = Depends(get_db),
+) -> SeatOptimizationHistoryReport:
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return get_seat_optimization_history(
+        db,
+        days=days,
+    )
+
+
+# =========================================
+# SECTION 05 - Historical License Inventory
 # =========================================
 
 
@@ -161,7 +204,7 @@ def dashboard_license_history(
 
 
 # =========================================
-# SECTION 05 - Department Usage
+# SECTION 06 - Department Usage
 # =========================================
 
 
@@ -177,7 +220,7 @@ def dashboard_departments(
 
 
 # =========================================
-# SECTION 06 - Restricted Department Adoption
+# SECTION 07 - Restricted Department Adoption
 # =========================================
 
 
@@ -200,7 +243,7 @@ def dashboard_department_adoption_detail(
 
 
 # =========================================
-# SECTION 07 - Department License Inventory
+# SECTION 08 - Department License Inventory
 # =========================================
 
 
@@ -216,7 +259,7 @@ def dashboard_department_licenses(
 
 
 # =========================================
-# SECTION 08 - Restricted License Inventory
+# SECTION 09 - Restricted License Inventory
 # =========================================
 
 
@@ -239,7 +282,7 @@ def dashboard_department_license_detail(
 
 
 # =========================================
-# SECTION 09 - Top Users
+# SECTION 10 - Top Users
 # =========================================
 
 
@@ -260,3 +303,75 @@ def dashboard_top_users(
         db=db,
         limit=limit,
     )
+
+
+# =========================================
+# SECTION 11 - Data Sources
+# =========================================
+
+
+@router.get(
+    "/data-sources",
+    response_model=DataSourcesReport,
+    summary="Retrieve data source monitoring information",
+)
+def dashboard_data_sources(
+    response: Response,
+    db: Session = Depends(get_db),
+) -> DataSourcesReport:
+    """
+    Retrieve operational monitoring information
+    for the AI Usage Pulse Data Sources page.
+
+    Includes:
+
+    - Dataset reporting dates.
+    - Latest successful live synchronization.
+    - Recent synchronization attempts.
+    - Live synchronization success rate.
+    - Historical inventory coverage.
+    - Data source limitations.
+
+    Authentication and privacy approval are
+    enforced through the parent API router.
+
+    This endpoint performs read-only operations.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+
+    try:
+
+        return get_data_sources(db)
+
+    except PermissionError:
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Analytics data release "
+                "is not available."
+            ),
+            headers={
+                "Cache-Control": "no-store",
+            },
+        ) from None
+
+
+# =========================================
+# SECURITY AND DATA INTEGRITY NOTES
+# =========================================
+#
+# - Dashboard routes inherit reader access
+#   and privacy release dependencies.
+# - Restricted department endpoints require
+#   additional administrator authorization.
+# - Data Sources is read-only.
+# - No Microsoft Graph synchronization is
+#   triggered by the monitoring endpoint.
+# - No raw database errors or credentials
+#   are included in the response schema.
+# - Existing synchronization schedules
+#   remain unchanged.
+#
+# =========================================

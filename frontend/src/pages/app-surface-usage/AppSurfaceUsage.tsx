@@ -657,7 +657,7 @@ export default function AppSurfaceUsage({
       ),
 
       description:
-        "Active during this period",
+        "Active users during the reporting period",
 
       icon: UsersRound,
 
@@ -671,7 +671,7 @@ export default function AppSurfaceUsage({
       value: applicationCoverage,
 
       description:
-        "Categories with observed data",
+        "Categories with available observed counts",
 
       icon: LayoutGrid,
 
@@ -687,7 +687,7 @@ export default function AppSurfaceUsage({
       ),
 
       description:
-        "Prompts across Copilot apps",
+        "Recorded prompts across Copilot applications",
 
       icon: MessagesSquare,
 

@@ -618,9 +618,13 @@ export function isValidLicenseInventoryRecord(
     return false;
   }
 
-  return (
-    Math.abs(reportedUtilization - utilization) <= 0.011
-  );
+  // Check one-decimal API percentages against the unrounded seat ratio.
+  if (enabled > 0 && Number.isInteger(reportedUtilization * 10)) {
+    const exact = (assigned / enabled) * 100;
+    return Math.abs(reportedUtilization - exact) <= 0.05 + 1e-9;
+  }
+
+  return Math.abs(reportedUtilization - utilization) <= 0.011;
 }
 
 

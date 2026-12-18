@@ -166,8 +166,8 @@ export default function LicenseUtilization({
 
   const historyQuery =
     useLicenseHistory(
-      historyDays,
       queryOptions,
+      historyDays,
     );
 
   const departmentQuery =

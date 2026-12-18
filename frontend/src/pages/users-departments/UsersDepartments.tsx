@@ -563,7 +563,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Reported Copilot Users"
           value={formatCount(users.reportedUsers)}
-          description="Users in the Copilot report"
+          description="Users included in the Copilot report"
           icon={UsersRound}
           iconColor="#2563EB"
           iconBackground="#EFF6FF"
@@ -573,7 +573,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Active Copilot Users"
           value={formatCount(users.activeUsers)}
-          description="Recorded Copilot activity"
+          description="Users with recorded Copilot activity"
           icon={UserCheck}
           iconColor="#0D9488"
           iconBackground="#F0FDFA"
@@ -583,7 +583,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Inactive Reported Users"
           value={formatCount(users.inactiveUsers)}
-          description="No recorded activity"
+          description="Reported users without recorded activity"
           icon={UserMinus}
           iconColor="#64748B"
           iconBackground="#F1F5F9"
@@ -593,7 +593,7 @@ export default function UsersDepartments({
         <AnalyticsKpiCard
           title="Reported Copilot Adoption"
           value={formatPercentage(users.adoptionRate)}
-          description="Active / reported users"
+          description="Active users as a share of reported users"
           icon={TrendingUp}
           iconColor="#7C3AED"
           iconBackground="#F5F3FF"

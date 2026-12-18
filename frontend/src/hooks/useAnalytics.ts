@@ -1,3 +1,7 @@
+import type {
+  SeatHistoryDays,
+} from "../pages/seat-optimization/seatOptimizationHistory.types";
+
 
 import {
   useQuery,
@@ -283,25 +287,170 @@ export function useDashboardOverview(
    SECTION 05 - Dashboard Trends Hook
    ========================================= */
 
+/* =========================================
+   Seat Optimization Historical Inventory
+   ========================================= */
+
+/* =========================================
+   Data Sources Monitoring Hook
+
+   Session-specific operational analytics.
+   Automatic refresh every five minutes.
+   No background refresh.
+   No automatic retries after failures.
+   ========================================= */
+
+export function useDataSources(
+  options: AnalyticsQueryOptions = {},
+) {
+
+  const enabled =
+    isQueryEnabled(options);
+
+  const cacheScope = enabled
+    ? resolveCacheScope(options)
+    : "disabled";
+
+  return useQuery({
+
+    queryKey: [
+      "analytics",
+      cacheScope,
+      "dashboard",
+      "data-sources",
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getDataSources({
+        signal,
+      }),
+
+    enabled,
+
+    staleTime: 5 * 60 * 1000,
+
+    gcTime: 0,
+
+    retry: false,
+
+    retryOnMount: false,
+
+    placeholderData: undefined,
+
+    refetchInterval: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+  });
+}
+
+
+export function useSeatOptimizationHistory(
+  options: AnalyticsQueryOptions = {},
+  days: SeatHistoryDays = 30,
+) {
+
+  const validDays =
+    days === 7 ||
+    days === 30 ||
+    days === 60 ||
+    days === 90;
+
+  const enabled =
+    validDays && isQueryEnabled(options);
+
+  return useQuery({
+
+    queryKey: [
+      "analytics",
+      enabled
+        ? resolveCacheScope(options)
+        : "disabled",
+      "seat-optimization-history",
+      days,
+    ] as const,
+
+    queryFn: ({ signal }) =>
+      analyticsApi.getSeatOptimizationHistory(
+        { signal },
+        days,
+      ),
+
+    enabled,
+
+    staleTime: 5 * 60 * 1000,
+
+    gcTime: 0,
+
+    retry: false,
+
+    retryOnMount: false,
+
+    placeholderData: undefined,
+
+    refetchInterval: (query) =>
+      validDays &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error"
+        ? 5 * 60 * 1000
+        : false,
+
+    refetchIntervalInBackground: false,
+
+    refetchOnWindowFocus: (query) =>
+      validDays &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+
+    refetchOnReconnect: (query) =>
+      validDays &&
+      isQueryEnabled(options) &&
+      query.state.status !== "error",
+  });
+}
+
+
 export function useLicenseHistory(
-  daysOrOptions: number | AnalyticsQueryOptions = 90,
-  requestOptions: AnalyticsQueryOptions = {},
+  daysOrOptions: number | AnalyticsQueryOptions = {},
+  optionsOrDays: AnalyticsQueryOptions | number = {},
 ) {
   const days =
     typeof daysOrOptions === "number"
       ? daysOrOptions
-      : 90;
+      : typeof optionsOrDays === "number"
+        ? optionsOrDays
+        : 90;
 
-  const options =
+  const options: AnalyticsQueryOptions =
     typeof daysOrOptions === "number"
-      ? requestOptions
+      ? typeof optionsOrDays === "number"
+        ? {}
+        : optionsOrDays
       : daysOrOptions;
 
-  const enabled =
+  const validDays =
     Number.isInteger(days) &&
     days >= 1 &&
     days <= 90 &&
-    isQueryEnabled(options);
+    !(
+      typeof daysOrOptions === "number" &&
+      typeof optionsOrDays === "number"
+    );
+
+  const enabled =
+    validDays && isQueryEnabled(options);
 
   const cacheScope = enabled
     ? resolveCacheScope(options)
@@ -318,17 +467,23 @@ export function useLicenseHistory(
     ] as const,
 
     queryFn: ({ signal }) =>
-      analyticsApi.getLicenseHistory(days, { signal }),
+      analyticsApi.getLicenseHistory(
+        days,
+        { signal },
+      ),
 
     enabled,
 
     staleTime: 0,
+
     gcTime: 0,
 
     retry: false,
+
     retryOnMount: false,
 
     placeholderData: undefined,
+
     initialData: undefined,
 
     refetchOnMount: "always",

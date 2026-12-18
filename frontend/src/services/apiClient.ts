@@ -1,4 +1,3 @@
-
 import axios from "axios";
 
 import type {
@@ -18,74 +17,149 @@ import {
   getPreviewAuthorization,
 } from "./previewSession";
 
-/* =========================================
-   AI Usage Pulse - Central API Client
-   ========================================= */
+/* ============================================================
+   SECTION 01 - Central API Configuration
+   ============================================================ */
 
 const REQUEST_TIMEOUT_MS = 30_000;
+
+const EXPORT_TIMEOUT_MS = 120_000;
 
 const MAX_RETRY_AFTER_SECONDS = 300;
 
 const PREVIEW_API_BASE_URL =
   "http://127.0.0.1:8001/api/v1";
 
-/* =========================================
-   Safe API Error
-   ========================================= */
+/* ============================================================
+   SECTION 02 - Binary Download Contract
+   ============================================================ */
+
+export interface ApiBinaryResponse {
+  readonly data: Blob;
+
+  readonly contentType: string;
+
+  readonly contentDisposition: string | null;
+
+  readonly metadata: {
+    readonly status: number;
+    readonly requestId: string | null;
+  };
+}
+
+/* ============================================================
+   SECTION 03 - Access Token Provider
+   ============================================================ */
+
+export type AccessTokenProvider =
+  () => Promise<string>;
+
+let accessTokenProvider:
+  AccessTokenProvider | null = null;
+
+export function setAccessTokenProvider(
+  provider: AccessTokenProvider | null,
+): void {
+  accessTokenProvider = provider;
+}
+
+/* ============================================================
+   SECTION 04 - Safe API Error
+   ============================================================ */
 
 export class ApiClientError
   extends Error
   implements ApiError
 {
   readonly code: ApiErrorCode;
+
   readonly status: number | null;
+
   readonly requestId: string | null;
+
   readonly retryable: boolean;
+
   readonly retryAfterSeconds: number | null;
 
   constructor(error: ApiError) {
     super(error.message);
 
     this.name = "ApiClientError";
+
     this.code = error.code;
+
     this.status = error.status;
+
     this.requestId = error.requestId;
+
     this.retryable = error.retryable;
+
     this.retryAfterSeconds =
       error.retryAfterSeconds;
   }
 }
 
-/* =========================================
-   Configuration and Authorization Errors
-   ========================================= */
+/* ============================================================
+   SECTION 05 - Safe Configuration Errors
+   ============================================================ */
 
 function configurationError(): ApiClientError {
   return new ApiClientError({
     code: "CONFIGURATION_ERROR",
-    message: "The API configuration is invalid.",
+
+    message:
+      "The API configuration is invalid.",
+
     status: null,
+
     requestId: null,
+
     retryable: false,
+
     retryAfterSeconds: null,
   });
 }
 
-function previewAuthorizationError(): ApiClientError {
+function authorizationError(
+  preview = false,
+): ApiClientError {
   return new ApiClientError({
     code: "UNAUTHENTICATED",
-    message:
-      "A valid local preview session is required.",
+
+    message: preview
+      ? "A valid local preview session is required."
+      : "A valid authenticated session is required.",
+
     status: null,
+
     requestId: null,
+
     retryable: false,
+
     retryAfterSeconds: null,
   });
 }
 
-/* =========================================
-   Backend URL Validation
-   ========================================= */
+function invalidResponseError(): ApiClientError {
+  return new ApiClientError({
+    code: "INVALID_RESPONSE",
+
+    message:
+      "The server returned an invalid response.",
+
+    status: null,
+
+    requestId: null,
+
+    retryable: false,
+
+    retryAfterSeconds: null,
+  });
+}
+
+/* ============================================================
+   SECTION 06 - Backend URL Validation
+   ============================================================ */
 
 function resolveApiBaseUrl(): string {
   if (isPreviewEnabled()) {
@@ -105,7 +179,9 @@ function resolveApiBaseUrl(): string {
   let parsedUrl: URL;
 
   try {
-    parsedUrl = new URL(configuredUrl.trim());
+    parsedUrl = new URL(
+      configuredUrl.trim(),
+    );
   } catch {
     throw configurationError();
   }
@@ -153,9 +229,9 @@ function resolveApiBaseUrl(): string {
   return baseUrl;
 }
 
-/* =========================================
-   Endpoint Path Validation
-   ========================================= */
+/* ============================================================
+   SECTION 07 - Endpoint Path Validation
+   ============================================================ */
 
 function validateEndpointPath(
   endpoint: string,
@@ -168,9 +244,9 @@ function validateEndpointPath(
   }
 }
 
-/* =========================================
-   Axios Instance
-   ========================================= */
+/* ============================================================
+   SECTION 08 - Axios Instance
+   ============================================================ */
 
 let apiInstance: AxiosInstance | null = null;
 
@@ -216,9 +292,9 @@ function getApiInstance(
   return apiInstance;
 }
 
-/* =========================================
-   Request ID Validation
-   ========================================= */
+/* ============================================================
+   SECTION 09 - Request ID Validation
+   ============================================================ */
 
 function normalizeRequestId(
   value: unknown,
@@ -235,9 +311,9 @@ function normalizeRequestId(
     : null;
 }
 
-/* =========================================
-   Retry-After Header
-   ========================================= */
+/* ============================================================
+   SECTION 10 - Retry-After Header
+   ============================================================ */
 
 function parseRetryAfter(
   value: unknown,
@@ -249,7 +325,9 @@ function parseRetryAfter(
   const normalizedValue = value.trim();
 
   if (/^\d+$/.test(normalizedValue)) {
-    const seconds = Number(normalizedValue);
+    const seconds = Number(
+      normalizedValue,
+    );
 
     if (!Number.isSafeInteger(seconds)) {
       return null;
@@ -261,7 +339,9 @@ function parseRetryAfter(
     );
   }
 
-  const timestamp = Date.parse(normalizedValue);
+  const timestamp = Date.parse(
+    normalizedValue,
+  );
 
   if (!Number.isFinite(timestamp)) {
     return null;
@@ -269,7 +349,9 @@ function parseRetryAfter(
 
   const seconds = Math.max(
     0,
-    Math.ceil((timestamp - Date.now()) / 1000),
+    Math.ceil(
+      (timestamp - Date.now()) / 1000,
+    ),
   );
 
   return Math.min(
@@ -278,13 +360,15 @@ function parseRetryAfter(
   );
 }
 
-/* =========================================
-   HTTP Status Classification
-   ========================================= */
+/* ============================================================
+   SECTION 11 - HTTP Status Classification
+   ============================================================ */
 
 interface ErrorClassification {
   readonly code: ApiErrorCode;
+
   readonly message: string;
+
   readonly retryable: boolean;
 }
 
@@ -295,7 +379,8 @@ function classifyHttpStatus(
     case 400:
       return {
         code: "BAD_REQUEST",
-        message: "The API request is invalid.",
+        message:
+          "The API request is invalid.",
         retryable: false,
       };
 
@@ -334,7 +419,8 @@ function classifyHttpStatus(
     case 408:
       return {
         code: "TIMEOUT",
-        message: "The request timed out.",
+        message:
+          "The request timed out.",
         retryable: true,
       };
 
@@ -388,7 +474,10 @@ function classifyHttpStatus(
       };
 
     default:
-      if (status >= 500 && status <= 599) {
+      if (
+        status >= 500 &&
+        status <= 599
+      ) {
         return {
           code: "SERVER_ERROR",
           message:
@@ -406,12 +495,9 @@ function classifyHttpStatus(
   }
 }
 
-/* =========================================
-   Normalize API Errors
-
-   Never expose raw request configuration,
-   authorization headers or server traces.
-   ========================================= */
+/* ============================================================
+   SECTION 12 - Normalize API Errors
+   ============================================================ */
 
 export function normalizeApiError(
   error: unknown,
@@ -423,10 +509,16 @@ export function normalizeApiError(
   if (axios.isCancel(error)) {
     return new ApiClientError({
       code: "REQUEST_CANCELLED",
-      message: "The request was cancelled.",
+
+      message:
+        "The request was cancelled.",
+
       status: null,
+
       requestId: null,
+
       retryable: false,
+
       retryAfterSeconds: null,
     });
   }
@@ -461,11 +553,16 @@ export function normalizeApiError(
     ) {
       return new ApiClientError({
         code: "TIMEOUT",
+
         message:
           "The analytics request timed out.",
+
         status: null,
+
         requestId: null,
+
         retryable: true,
+
         retryAfterSeconds: null,
       });
     }
@@ -473,42 +570,80 @@ export function normalizeApiError(
     if (error.code === "ERR_NETWORK") {
       return new ApiClientError({
         code: "NETWORK_ERROR",
+
         message:
           "Unable to connect to the analytics service.",
+
         status: null,
+
         requestId: null,
+
         retryable: true,
+
         retryAfterSeconds: null,
       });
     }
 
-    if (error.code === "ERR_BAD_RESPONSE") {
-      return new ApiClientError({
-        code: "INVALID_RESPONSE",
-        message:
-          "The server returned an invalid response.",
-        status: null,
-        requestId: null,
-        retryable: false,
-        retryAfterSeconds: null,
-      });
+    if (
+      error.code === "ERR_BAD_RESPONSE"
+    ) {
+      return invalidResponseError();
     }
   }
 
   return new ApiClientError({
     code: "UNKNOWN_ERROR",
+
     message:
       "An unexpected request error occurred.",
+
     status: null,
+
     requestId: null,
+
     retryable: false,
+
     retryAfterSeconds: null,
   });
 }
 
-/* =========================================
-   Response Metadata
-   ========================================= */
+/* ============================================================
+   SECTION 13 - Non-Retryable Mutation Errors
+
+   A POST request may have reached the backend
+   even when the frontend receives a timeout.
+   Do not automatically retry report generation.
+   ============================================================ */
+
+function normalizeMutationError(
+  error: unknown,
+): ApiClientError {
+  const normalized =
+    normalizeApiError(error);
+
+  if (!normalized.retryable) {
+    return normalized;
+  }
+
+  return new ApiClientError({
+    code: normalized.code,
+
+    message: normalized.message,
+
+    status: normalized.status,
+
+    requestId: normalized.requestId,
+
+    retryable: false,
+
+    retryAfterSeconds:
+      normalized.retryAfterSeconds,
+  });
+}
+
+/* ============================================================
+   SECTION 14 - Response Metadata
+   ============================================================ */
 
 function normalizeResponse(
   response: AxiosResponse<unknown>,
@@ -526,41 +661,74 @@ function normalizeResponse(
   };
 }
 
-/* =========================================
-   Preview Authorization
+/* ============================================================
+   SECTION 15 - Authorization Headers
 
-   Authorization is generated per request.
-   Tokens are never assigned to Axios
-   global or instance defaults.
-   ========================================= */
+   Tokens are resolved for each request.
+   No global Axios authorization defaults.
+   No token persistence in this module.
+   ============================================================ */
 
-function resolveAuthorizationHeaders(
+async function resolveAuthorizationHeaders(
   baseUrl: string,
   endpoint: string,
-): Record<string, string> {
-  if (!isPreviewEnabled()) {
+  requireAuthentication = false,
+): Promise<Record<string, string>> {
+  if (isPreviewEnabled()) {
+    if (baseUrl !== PREVIEW_API_BASE_URL) {
+      throw configurationError();
+    }
+
+    try {
+      return {
+        Authorization:
+          getPreviewAuthorization(
+            baseUrl,
+            endpoint,
+          ),
+      };
+    } catch {
+      throw authorizationError(true);
+    }
+  }
+
+  if (accessTokenProvider === null) {
+    if (requireAuthentication) {
+      throw authorizationError();
+    }
+
+    // Preserve existing GET behaviour until
+    // production Entra integration is connected.
+    // Backend authentication remains mandatory.
+
     return {};
   }
 
-  if (baseUrl !== PREVIEW_API_BASE_URL) {
-    throw configurationError();
-  }
+  let token: string;
 
   try {
-    return {
-      Authorization: getPreviewAuthorization(
-        baseUrl,
-        endpoint,
-      ),
-    };
+    token = await accessTokenProvider();
   } catch {
-    throw previewAuthorizationError();
+    throw authorizationError();
   }
+
+  if (
+    typeof token !== "string" ||
+    token.length === 0 ||
+    token.length > 32_768 ||
+    /\s/.test(token)
+  ) {
+    throw authorizationError();
+  }
+
+  return {
+    Authorization: `Bearer ${token}`,
+  };
 }
 
-/* =========================================
-   Central GET Request
-   ========================================= */
+/* ============================================================
+   SECTION 16 - Central GET Request
+   ============================================================ */
 
 async function get(
   endpoint: string,
@@ -569,36 +737,251 @@ async function get(
   try {
     validateEndpointPath(endpoint);
 
-    const baseUrl = resolveApiBaseUrl();
+    const baseUrl =
+      resolveApiBaseUrl();
 
     const headers =
-      resolveAuthorizationHeaders(
+      await resolveAuthorizationHeaders(
         baseUrl,
         endpoint,
+        endpoint.startsWith(
+          "/report-exports/",
+        ),
       );
 
     const response =
-      await getApiInstance(baseUrl).get<unknown>(
-        endpoint,
-        {
-          params: options.params,
-          signal: options.signal,
-          headers,
-        },
-      );
+      await getApiInstance(baseUrl)
+        .get<unknown>(
+          endpoint,
+          {
+            params: options.params,
+
+            signal: options.signal,
+
+            headers,
+          },
+        );
 
     return normalizeResponse(response);
+
   } catch (error: unknown) {
     throw normalizeApiError(error);
   }
 }
 
-/* =========================================
-   Public API Client
+/* ============================================================
+   SECTION 17 - Central POST Request
+   ============================================================ */
 
-   Analytics endpoints remain read-only.
-   ========================================= */
+async function post(
+  endpoint: string,
+  body: unknown,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<unknown>> {
+  try {
+    validateEndpointPath(endpoint);
+
+    const baseUrl =
+      resolveApiBaseUrl();
+
+    const authorization =
+      await resolveAuthorizationHeaders(
+        baseUrl,
+        endpoint,
+        true,
+      );
+
+    const timeout =
+      endpoint === "/report-exports/generate"
+        ? EXPORT_TIMEOUT_MS
+        : REQUEST_TIMEOUT_MS;
+
+    const response =
+      await getApiInstance(baseUrl)
+        .post<unknown>(
+          endpoint,
+          body,
+          {
+            params: options.params,
+
+            signal: options.signal,
+
+            timeout,
+
+            headers: {
+              ...authorization,
+
+              Accept: "application/json",
+
+              "Content-Type":
+                "application/json",
+            },
+          },
+        );
+
+    return normalizeResponse(response);
+
+  } catch (error: unknown) {
+    throw normalizeMutationError(error);
+  }
+}
+
+/* ============================================================
+   SECTION 18 - Binary Response Validation
+   ============================================================ */
+
+const ALLOWED_BINARY_CONTENT_TYPES =
+  new Set([
+    "application/pdf",
+
+    "application/vnd.openxmlformats-officedocument"
+      + ".spreadsheetml.sheet",
+
+    "text/csv",
+  ]);
+
+function normalizeContentType(
+  value: unknown,
+): string {
+  if (typeof value !== "string") {
+    throw invalidResponseError();
+  }
+
+  const contentType = value
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase();
+
+  if (
+    !contentType ||
+    !ALLOWED_BINARY_CONTENT_TYPES.has(
+      contentType,
+    )
+  ) {
+    throw invalidResponseError();
+  }
+
+  return contentType;
+}
+
+/* ============================================================
+   SECTION 19 - Authenticated Binary Download
+   ============================================================ */
+
+async function download(
+  endpoint: string,
+  options: ApiRequestOptions = {},
+): Promise<ApiBinaryResponse> {
+  try {
+    validateEndpointPath(endpoint);
+
+    const baseUrl =
+      resolveApiBaseUrl();
+
+    const authorization =
+      await resolveAuthorizationHeaders(
+        baseUrl,
+        endpoint,
+        true,
+      );
+
+    const response =
+      await getApiInstance(baseUrl)
+        .get<Blob>(
+          endpoint,
+          {
+            params: options.params,
+
+            signal: options.signal,
+
+            responseType: "blob",
+
+            timeout: EXPORT_TIMEOUT_MS,
+
+            headers: {
+              ...authorization,
+
+              Accept: [
+                "application/pdf",
+
+                "application/vnd.openxmlformats-officedocument"
+                  + ".spreadsheetml.sheet",
+
+                "text/csv",
+              ].join(", "),
+            },
+          },
+        );
+
+    const contentType =
+      normalizeContentType(
+        response.headers["content-type"],
+      );
+
+    if (
+      !(response.data instanceof Blob) ||
+      response.data.size === 0
+    ) {
+      throw invalidResponseError();
+    }
+
+    const contentDisposition =
+      response.headers[
+        "content-disposition"
+      ];
+
+    return {
+      data: response.data,
+
+      contentType,
+
+      contentDisposition:
+        typeof contentDisposition === "string"
+          ? contentDisposition
+          : null,
+
+      metadata: {
+        status: response.status,
+
+        requestId: normalizeRequestId(
+          response.headers["x-request-id"],
+        ),
+      },
+    };
+
+  } catch (error: unknown) {
+    throw normalizeApiError(error);
+  }
+}
+
+/* ============================================================
+   SECTION 20 - Public API Client
+   ============================================================ */
 
 export const apiClient = Object.freeze({
   get,
+  post,
+  download,
 });
+
+/* ============================================================
+   IMPLEMENTATION NOTES
+
+   - Existing GET interface preserved.
+   - Existing URL and endpoint validation preserved.
+   - Existing preview authorization preserved.
+   - Production access token provider interface.
+   - Authenticated POST requests.
+   - Authenticated binary downloads.
+   - PDF, XLSX and CSV content type validation.
+   - Empty download rejection.
+   - Request cancellation preserved.
+   - Safe API error normalization.
+   - POST failures marked non-retryable.
+   - Extended report generation timeout.
+   - No hardcoded production access tokens.
+   - No public file download URLs.
+   - No automatic report generation retries.
+   - Backend authorization remains authoritative.
+
+   ============================================================ */

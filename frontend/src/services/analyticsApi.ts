@@ -1,3 +1,10 @@
+import type { DataSourcesReport } from "../pages/data-sources/dataSources.types";
+
+import type {
+  SeatOptimizationHistoryReport,
+  SeatHistoryDays,
+} from "../pages/seat-optimization/seatOptimizationHistory.types";
+
 
 import { z } from "zod";
 
@@ -177,51 +184,6 @@ async function requestAnalytics<
    Analytics.Reader or Analytics.Admin
    ========================================= */
 
-
-/* =========================================
-   Historical License Inventory
-
-   GET /api/v1/dashboard/license-history
-
-   Organization-level Teams Premium
-   inventory snapshots.
-
-   Authentication and runtime validation
-   remain centrally managed.
-   ========================================= */
-
-async function getLicenseHistory(
-  daysOrOptions: number | AnalyticsRequestOptions = 90,
-  requestOptions: AnalyticsRequestOptions = {},
-): Promise<ApiResponse<LicenseHistoryReport>> {
-  const days =
-    typeof daysOrOptions === "number"
-      ? daysOrOptions
-      : 90;
-
-  const options =
-    typeof daysOrOptions === "number"
-      ? requestOptions
-      : daysOrOptions;
-
-  if (
-    !Number.isInteger(days) ||
-    days < 1 ||
-    days > 90
-  ) {
-    throw invalidQueryError();
-  }
-
-  return requestAnalytics(
-    "/dashboard/license-history",
-    {
-      signal: options.signal,
-      params: { days },
-    },
-  );
-}
-
-
 async function getDashboardOverview(
   options: AnalyticsRequestOptions = {},
 ): Promise<ApiResponse<DashboardOverview>> {
@@ -265,6 +227,93 @@ async function getDashboardTrends(
    remains enforced.
    ========================================= */
 
+/* =========================================
+   Data Sources - Operational Monitoring
+
+   GET /api/v1/dashboard/data-sources
+
+   Read-only analytics endpoint.
+   Existing authentication and privacy
+   controls remain authoritative.
+   ========================================= */
+
+async function getDataSources(
+  options: AnalyticsRequestOptions = {},
+): Promise<ApiResponse<DataSourcesReport>> {
+
+  return requestAnalytics(
+    "/dashboard/data-sources",
+    {
+      signal: options.signal,
+    },
+  );
+}
+
+
+async function getSeatOptimizationHistory(
+  options: AnalyticsRequestOptions = {},
+  days: SeatHistoryDays = 90,
+): Promise<ApiResponse<SeatOptimizationHistoryReport>> {
+  return requestAnalytics(
+    "/dashboard/seat-optimization/history",
+    {
+      signal: options.signal,
+      params: {
+        days,
+      },
+    },
+  );
+}
+
+/* =========================================
+   Historical License Inventory
+
+   Supports both existing calling conventions.
+   Valid reporting range is 1 to 90 days.
+   ========================================= */
+
+async function getLicenseHistory(
+  daysOrOptions: number | AnalyticsRequestOptions = {},
+  optionsOrDays: AnalyticsRequestOptions | number = {},
+): Promise<ApiResponse<LicenseHistoryReport>> {
+
+  const days =
+    typeof daysOrOptions === "number"
+      ? daysOrOptions
+      : typeof optionsOrDays === "number"
+        ? optionsOrDays
+        : 90;
+
+  const options =
+    typeof daysOrOptions === "number"
+      ? typeof optionsOrDays === "number"
+        ? {}
+        : optionsOrDays
+      : daysOrOptions;
+
+  if (
+    typeof daysOrOptions === "number" &&
+    typeof optionsOrDays === "number"
+  ) {
+    throw invalidQueryError();
+  }
+
+  if (
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > 90
+  ) {
+    throw invalidQueryError();
+  }
+
+  return requestAnalytics(
+    "/dashboard/license-history",
+    {
+      signal: options.signal,
+      params: { days },
+    },
+  );
+}
 
 
 /* =========================================
@@ -490,12 +539,15 @@ async function getRecommendations(
    ========================================= */
 
 export const analyticsApi = Object.freeze({
-
   getDashboardOverview,
 
   getDashboardTrends,
 
   getLicenseHistory,
+
+  getDataSources,
+
+  getSeatOptimizationHistory,
 
   getDepartmentBreakdown,
 

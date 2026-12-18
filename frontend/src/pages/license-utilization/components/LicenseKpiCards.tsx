@@ -119,7 +119,7 @@ export default function LicenseKpiCards({
 
       value: data.totalAvailableSeats,
 
-      description: "Available product capacity",
+      description: "Unassigned enabled capacity",
 
       icon: UserPlus,
 
@@ -137,7 +137,7 @@ export default function LicenseKpiCards({
 
       value: data.utilizationPercent,
 
-      description: "Assigned / enabled seats",
+      description: "Assigned seats / enabled seats",
 
       icon: ChartPie,
 

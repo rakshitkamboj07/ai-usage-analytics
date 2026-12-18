@@ -1,3 +1,8 @@
+import type { DataSourcesReport } from "../pages/data-sources/dataSources.types";
+
+import type {
+  SeatOptimizationHistoryReport,
+} from "../pages/seat-optimization/seatOptimizationHistory.types";
 
 /* =========================================
    AI Usage Pulse - Analytics API Contracts
@@ -528,6 +533,12 @@ export interface RecommendationReport
    ========================================= */
 
 export interface AnalyticsEndpointResponses {
+  readonly "/dashboard/data-sources":
+    DataSourcesReport;
+
+  readonly "/dashboard/seat-optimization/history":
+    SeatOptimizationHistoryReport;
+
   readonly "/dashboard/license-history":
     LicenseHistoryReport;
 
