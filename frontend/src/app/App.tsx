@@ -58,6 +58,10 @@ const CopilotPaid = lazy(
   () => import("../pages/copilot-paid/CopilotPaid"),
 );
 
+const CopilotStudio = lazy(
+  () => import("../pages/copilot-studio/CopilotStudio"),
+);
+
 const TeamsPremium = lazy(
   () => import("../pages/teams-premium/TeamsPremium"),
 );
@@ -114,6 +118,7 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.SETTINGS,
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
+  APP_ROUTES.COPILOT_STUDIO,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
   APP_ROUTES.EXECUTIVE_SUMMARY,
@@ -512,6 +517,18 @@ function ApplicationRoutes({
                     allowDepartmentAdoptionPreview:
                       departmentAdoptionPreviewEnabled,
                   }}
+                />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path={APP_ROUTES.COPILOT_STUDIO}
+            element={
+              <LazyPage>
+                <CopilotStudio
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope}
                 />
               </LazyPage>
             }

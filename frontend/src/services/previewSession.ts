@@ -6,6 +6,7 @@ const SESSION_DURATION_MS = 30 * 60 * 1000;
    ========================================= */
 
 const ALLOWED_ENDPOINTS = new Set([
+  "/copilot-studio/overview",
   "/dashboard/overview",
   "/dashboard/trends",
   "/dashboard/departments",

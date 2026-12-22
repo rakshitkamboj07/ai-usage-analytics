@@ -22,6 +22,8 @@ from app.api.v1.recommendations import (
 from app.api.v1.usage import router as usage_router
 from app.api.v1.cost import router as cost_router
 
+from app.api.v1.studio_members import studio_members
+from app.api.v1.copilot_studio import build_copilot_studio_router
 from app.api.v1.cost_centres import (
     build_cost_centres_router,
 )
@@ -161,3 +163,19 @@ router.include_router(
 async def versioned_health() -> dict[str, str]:
 
     return {"status": "healthy"}
+
+# Copilot Studio license overview
+router.include_router(
+    build_copilot_studio_router(require_analytics_admin),
+    dependencies=[Depends(require_privacy_release_approval)],
+)
+
+# Copilot Studio licensed employee directory
+
+router.add_api_route(
+    "/copilot-studio/members",
+    studio_members,
+    methods=["GET"],
+    dependencies=admin_analytics_access,
+    tags=["Copilot Studio"],
+)

@@ -985,3 +985,6 @@ export const apiClient = Object.freeze({
    - Backend authorization remains authoritative.
 
    ============================================================ */
+export function hasAccessTokenProvider() {
+  return typeof accessTokenProvider === "function"
+}

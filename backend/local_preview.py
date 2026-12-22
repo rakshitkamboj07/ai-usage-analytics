@@ -1155,6 +1155,7 @@ def local_download(
 # Cost Centres - Restricted Local Preview
 # ==========================================
 
+from app.api.v1.copilot_studio import build_copilot_studio_router
 from app.api.v1.cost_centres import build_cost_centres_router
 
 
@@ -1206,6 +1207,22 @@ app.add_api_route(
     ],
     tags=["recommendations"],
     name="preview_recommendations",
+)
+
+
+def require_studio_preview_access(
+    _: None = Depends(require_preview_access),
+) -> None:
+    if not department_detail_preview_approved():
+        raise HTTPException(
+            status_code=403,
+            detail="Studio preview disabled."
+        )
+
+
+app.include_router(
+    build_copilot_studio_router(require_studio_preview_access),
+    prefix="/api/v1",
 )
 
 
