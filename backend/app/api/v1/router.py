@@ -14,11 +14,20 @@ from app.core.security import (
 
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.graph import router as graph_router
+
 from app.api.v1.recommendations import (
     router as recommendations_router,
 )
+
 from app.api.v1.usage import router as usage_router
 from app.api.v1.cost import router as cost_router
+
+from app.api.v1.studio_members import studio_members
+from app.api.v1.copilot_studio import build_copilot_studio_router
+from app.api.v1.cost_centres import (
+    build_cost_centres_router,
+)
+
 from app.api.v1.report_exports import (
     router as report_exports_router,
 )
@@ -122,7 +131,22 @@ router.include_router(
 
 
 # ============================================================
-# SECTION 09 - Report Exports Router
+# SECTION 09 - Cost Centres and Employee Directory
+# ============================================================
+
+router.include_router(
+    build_cost_centres_router(
+        require_analytics_admin,
+        preview=False,
+    ),
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+)
+
+
+# ============================================================
+# SECTION 10 - Report Exports Router
 # ============================================================
 
 router.include_router(
@@ -132,7 +156,7 @@ router.include_router(
 
 
 # ============================================================
-# SECTION 10 - API Health Endpoint
+# SECTION 11 - API Health Endpoint
 # ============================================================
 
 @router.get("/health", tags=["health"])
@@ -140,17 +164,18 @@ async def versioned_health() -> dict[str, str]:
 
     return {"status": "healthy"}
 
+# Copilot Studio license overview
+router.include_router(
+    build_copilot_studio_router(require_analytics_admin),
+    dependencies=[Depends(require_privacy_release_approval)],
+)
 
-# ============================================================
-# SECURITY NOTES
-# ============================================================
-#
-# - Existing router permissions preserved.
-# - Report exports require administrator authorization.
-# - Analytics privacy release approval remains mandatory.
-# - Report-specific enablement and retention controls
-#   are enforced inside the Report Exports router.
-# - Export ownership is derived from authenticated claims.
-# - No authentication or privacy bypasses introduced.
-#
-# ============================================================
+# Copilot Studio licensed employee directory
+
+router.add_api_route(
+    "/copilot-studio/members",
+    studio_members,
+    methods=["GET"],
+    dependencies=admin_analytics_access,
+    tags=["Copilot Studio"],
+)

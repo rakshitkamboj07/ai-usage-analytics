@@ -2,6 +2,7 @@
 import {
   LayoutDashboard,
   ChartNoAxesCombined,
+  Bot,
   ChartColumn,
   Users,
   Activity,
@@ -30,6 +31,7 @@ export const APP_ROUTES = {
   // Analytics Routes
 
   COPILOT_PAID: "/analytics/copilot-paid",
+  COPILOT_STUDIO: "/analytics/copilot-studio",
   TEAMS_PREMIUM: "/analytics/teams-premium",
   ADOPTION_ENGAGEMENT: "/analytics/adoption-engagement",
   USERS_DEPARTMENTS: "/analytics/users-departments",
@@ -127,6 +129,16 @@ export const navigationSections: NavigationSection[] = [
         iconColor: "#FFFFFF",
         iconBackground: "#0284C7",
         description: "Microsoft 365 Copilot usage analytics",
+      },
+
+      {
+        id: "copilot-studio",
+        label: "Copilot Studio",
+        path: APP_ROUTES.COPILOT_STUDIO,
+        icon: Bot,
+        iconColor: "#FFFFFF",
+        iconBackground: "#0D9488",
+        description: "Studio licensing and department coverage",
       },
 
       {

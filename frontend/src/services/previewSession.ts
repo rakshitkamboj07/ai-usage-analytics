@@ -1,11 +1,12 @@
-const PREVIEW_API_URL =
-  "http://127.0.0.1:8001/api/v1";
+const PREVIEW_API_URL = "http://127.0.0.1:8001/api/v1";
+const SESSION_DURATION_MS = 30 * 60 * 1000;
 
 /* =========================================
-   Standard Preview Endpoints
+   01. Standard Preview Endpoints
    ========================================= */
 
 const ALLOWED_ENDPOINTS = new Set([
+  "/copilot-studio/overview",
   "/dashboard/overview",
   "/dashboard/trends",
   "/dashboard/departments",
@@ -13,22 +14,21 @@ const ALLOWED_ENDPOINTS = new Set([
   "/dashboard/license-history",
   "/dashboard/data-sources",
   "/dashboard/seat-optimization/history",
+  "/recommendations",
 ]);
 
 /* =========================================
-   Restricted Preview Endpoints
+   02. Restricted Endpoint Patterns
    ========================================= */
 
-const DEPARTMENT_ADOPTION_ENDPOINT =
-  "/dashboard/department-adoption/detail";
+const EMPLOYEE_PATH =
+  /^\/cost-centres\/departments\/([1-9]\d{0,15})\/employees$/;
 
-const REPORT_PREVIEW_ENDPOINT =
-  "/report-exports/preview";
-
-const SESSION_DURATION_MS = 30 * 60 * 1000;
+const REPORT_ITEM =
+  /^\/report-exports\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/download)?$/;
 
 /* =========================================
-   Preview Session
+   03. Preview Session Configuration
    ========================================= */
 
 interface PreviewSession {
@@ -39,26 +39,54 @@ interface PreviewSession {
 
 let session: PreviewSession | null = null;
 
+let expirationTimer:
+  ReturnType<typeof setTimeout> | null = null;
+
+const sessionListeners = new Set<() => void>();
+
 /* =========================================
-   Local Preview Configuration
+   04. Session Listeners
+   ========================================= */
+
+function notifySessionListeners(): void {
+  for (const listener of sessionListeners) {
+    listener();
+  }
+}
+
+export function subscribePreviewSession(
+  listener: () => void,
+): () => void {
+  sessionListeners.add(listener);
+
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
+/* =========================================
+   05. Local Preview Configuration
    ========================================= */
 
 export function isPreviewEnabled(): boolean {
   return (
     import.meta.env.DEV &&
 
-    import.meta.env.VITE_LOCAL_PREVIEW_ENABLED === "true" &&
+    import.meta.env.VITE_LOCAL_PREVIEW_ENABLED ===
+      "true" &&
 
     (
-      window.location.origin === "http://localhost:5173" ||
+      window.location.origin ===
+        "http://localhost:5173" ||
 
-      window.location.origin === "http://127.0.0.1:5173"
+      window.location.origin ===
+        "http://127.0.0.1:5173"
     )
   );
 }
 
 /* =========================================
-   Restricted Adoption Preview
+   06. Department Adoption Preview
    ========================================= */
 
 export function isDepartmentAdoptionPreviewEnabled(): boolean {
@@ -66,15 +94,41 @@ export function isDepartmentAdoptionPreviewEnabled(): boolean {
     isPreviewEnabled() &&
 
     import.meta.env
-      .VITE_LOCAL_PREVIEW_DEPARTMENT_ADOPTION_ENABLED === "true"
+      .VITE_LOCAL_PREVIEW_DEPARTMENT_ADOPTION_ENABLED ===
+      "true"
   );
 }
 
 /* =========================================
-   Restricted Report Preview
+   07. Cost Centres Preview
+   ========================================= */
 
-   Frontend configuration only.
-   Backend approval remains mandatory.
+export function isCostCentresPreviewEnabled(): boolean {
+  return (
+    isPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_COST_CENTRES_ENABLED ===
+      "true"
+  );
+}
+
+/* =========================================
+   08. Employee Directory Preview
+   ========================================= */
+
+export function isCostCentreEmployeePreviewEnabled(): boolean {
+  return (
+    isCostCentresPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_COST_CENTRE_EMPLOYEES_ENABLED ===
+      "true"
+  );
+}
+
+/* =========================================
+   09. Report Exports Preview
    ========================================= */
 
 export function isReportPreviewEnabled(): boolean {
@@ -82,69 +136,70 @@ export function isReportPreviewEnabled(): boolean {
     isPreviewEnabled() &&
 
     import.meta.env
-      .VITE_LOCAL_PREVIEW_REPORT_EXPORTS_ENABLED === "true"
+      .VITE_LOCAL_PREVIEW_REPORT_EXPORTS_ENABLED ===
+      "true"
   );
 }
 
 /* =========================================
-   Preview Endpoint Validation
+   10. Report Generation
    ========================================= */
 
 export function isReportGenerationEnabled(): boolean {
-
   return (
-
     isReportPreviewEnabled() &&
 
     import.meta.env
-      .VITE_LOCAL_REPORT_GENERATION_ENABLED === "true"
-
+      .VITE_LOCAL_REPORT_GENERATION_ENABLED ===
+      "true"
   );
-
 }
 
-
 /* =========================================
-   Report Export Endpoint Validation
+   11. Preview Endpoint Validation
    ========================================= */
-
-const REPORT_ITEM =
-  /^\/report-exports\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/download)?$/;
-
 
 function isPreviewEndpointAllowed(
   endpoint: string,
 ): boolean {
 
   if (
-    endpoint === DEPARTMENT_ADOPTION_ENDPOINT
+    endpoint ===
+    "/dashboard/department-adoption/detail"
   ) {
     return isDepartmentAdoptionPreviewEnabled();
   }
 
-  if (
-    endpoint === REPORT_PREVIEW_ENDPOINT
-  ) {
+  if (endpoint === "/cost-centres/overview") {
+    return isCostCentresPreviewEnabled();
+  }
+
+  const match = EMPLOYEE_PATH.exec(endpoint);
+
+  if (match && match[0] === endpoint) {
+    return (
+      Number.isSafeInteger(Number(match[1])) &&
+      isCostCentreEmployeePreviewEnabled()
+    );
+  }
+
+  if (endpoint === "/report-exports/preview") {
     return isReportPreviewEnabled();
   }
 
   if (
     endpoint === "/report-exports/generate" ||
-
     endpoint === "/report-exports/history" ||
-
     REPORT_ITEM.test(endpoint)
   ) {
-
     return isReportGenerationEnabled();
-
   }
 
   return ALLOWED_ENDPOINTS.has(endpoint);
 }
 
 /* =========================================
-   Start Preview Session
+   12. Start Preview Session
    ========================================= */
 
 export function startPreviewSession(
@@ -166,58 +221,65 @@ export function startPreviewSession(
   }
 
   const cacheScope =
-    `preview-${crypto.randomUUID()}`;
+    "preview-" + crypto.randomUUID();
+
+  if (expirationTimer !== null) {
+    clearTimeout(expirationTimer);
+  }
 
   session = {
     token,
-
     cacheScope,
-
-    expiresAt:
-      Date.now() + SESSION_DURATION_MS,
+    expiresAt: Date.now() + SESSION_DURATION_MS,
   };
+
+  expirationTimer = setTimeout(() => {
+
+    if (session?.cacheScope === cacheScope) {
+      clearPreviewSession();
+    }
+
+  }, SESSION_DURATION_MS);
+
+  notifySessionListeners();
 
   return cacheScope;
 }
 
 /* =========================================
-   Clear Preview Session
+   13. Clear Preview Session
    ========================================= */
 
 export function clearPreviewSession(): void {
+
+  if (expirationTimer !== null) {
+    clearTimeout(expirationTimer);
+    expirationTimer = null;
+  }
+
   session = null;
+
+  notifySessionListeners();
 }
 
 /* =========================================
-   Validate Active Preview Session
+   14. Validate Active Preview Session
    ========================================= */
 
 export function hasActivePreviewSession(
   cacheScope: string,
 ): boolean {
 
-  if (!isPreviewEnabled()) {
-    return false;
-  }
-
-  if (session === null) {
-    return false;
-  }
-
-  if (Date.now() >= session.expiresAt) {
-
-    clearPreviewSession();
-
-    return false;
-  }
-
   return (
-    cacheScope === session.cacheScope
+    isPreviewEnabled() &&
+    session !== null &&
+    Date.now() < session.expiresAt &&
+    session.cacheScope === cacheScope
   );
 }
 
 /* =========================================
-   Preview Request Authorization
+   15. Preview Request Authorization
    ========================================= */
 
 export function getPreviewAuthorization(
@@ -227,9 +289,7 @@ export function getPreviewAuthorization(
 
   if (
     !isPreviewEnabled() ||
-
     baseUrl !== PREVIEW_API_URL ||
-
     !isPreviewEndpointAllowed(endpoint)
   ) {
     throw new Error(
@@ -239,7 +299,6 @@ export function getPreviewAuthorization(
 
   if (
     session === null ||
-
     Date.now() >= session.expiresAt
   ) {
 
@@ -250,27 +309,22 @@ export function getPreviewAuthorization(
     );
   }
 
-  return `Bearer ${session.token}`;
+  return "Bearer " + session.token;
 }
 
 /* =========================================
-   Security and Privacy Notes
+   Security and Privacy
 
    - Development mode only.
    - Localhost origins only.
    - Fixed loopback backend URL.
    - Explicit endpoint allowlist.
-   - Restricted adoption approval preserved.
-   - Restricted report preview flag.
-   - Report preview endpoint explicitly allowed.
-   - Report generation remains blocked.
-   - Report history remains blocked.
-   - Report downloads remain blocked.
+   - Separate employee preview setting.
+   - Separate adoption preview setting.
+   - Separate report generation setting.
    - Session-specific cache scope.
-   - Thirty-minute session expiration.
+   - Thirty-minute frontend session expiry.
    - Tokens remain in memory.
-   - No production administrator impersonation.
-   - No persistent browser storage.
-   - Backend privacy approval remains mandatory.
-
+   - No persistent browser token storage.
+   - Backend authorization remains mandatory.
    ========================================= */

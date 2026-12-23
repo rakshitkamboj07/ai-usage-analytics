@@ -1,5 +1,4 @@
 import logging
-
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -10,6 +9,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+
+from app.services.application_summary import (
+    validate_application_summary,
+)
 
 from app.services.application_activity import (
     calculate_observed_application_users,
@@ -183,6 +186,22 @@ def sync_microsoft_graph(
         period_code,
     )
 
+    summary_persistence_approved = all(
+        flag is True
+        for flag in (
+            settings.GRAPH_SYNC_LIVE_ENABLED,
+            settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED,
+            settings.PRIVACY_SUMMARY_APPLICATION_POLICY_APPROVED,
+            settings.PRIVACY_SUMMARY_APPLICATION_PERSISTENCE_APPROVED,
+        )
+    )
+
+    summary_rows = None
+
+    # Summary retrieval remains disabled until the
+    # population and combined disclosure policy is finalized.
+
+
     directory_by_upn = {
         _required_string(
             user,
@@ -317,6 +336,52 @@ def sync_microsoft_graph(
             )
 
 
+        # Summary application retention.
+        # Clear restricted summary data when persistence
+        # approval is disabled.
+
+        if not summary_persistence_approved:
+
+            db.execute(
+                update(CopilotUsageAggregate)
+                .where(
+                    CopilotUsageAggregate.summary_app_active_users
+                    .is_not(None)
+                )
+                .values(summary_app_active_users=null())
+            )
+
+        elif period_code == "D90":
+
+            latest_summary_refresh = db.scalar(
+                select(
+                    func.max(
+                        CopilotUsageAggregate.report_refresh_date
+                    )
+                ).where(
+                    CopilotUsageAggregate.scope == "organization",
+                    CopilotUsageAggregate.period_code == "D90",
+                )
+            )
+
+            if (
+                latest_summary_refresh is not None
+                and refresh_date < latest_summary_refresh
+            ):
+                raise GraphSyncError(
+                    "Older D90 summary cannot replace "
+                    "the latest snapshot."
+                )
+
+            db.execute(
+                update(CopilotUsageAggregate)
+                .where(
+                    CopilotUsageAggregate.summary_app_active_users
+                    .is_not(None)
+                )
+                .values(summary_app_active_users=null())
+            )
+
         if len(copilot_rows) >= _MIN_GROUP_SIZE:
 
             _save_copilot_aggregate(
@@ -326,6 +391,7 @@ def sync_microsoft_graph(
                 rows=copilot_rows,
                 period_code=period_code,
                 refresh_date=refresh_date,
+                summary_rows=summary_rows,
             )
 
             organization_count = 1
@@ -832,6 +898,7 @@ def _save_copilot_aggregate(
     rows: list[dict[str, Any]],
     period_code: str,
     refresh_date: date,
+    summary_rows: list[dict[str, Any]] | None = None,
 ) -> None:
 
     metrics = {
@@ -1005,6 +1072,8 @@ def _save_copilot_aggregate(
         )
     )
 
+    from sqlalchemy import cast, or_, null
+
     values = {
         "scope": scope,
         "scope_key": scope_key,
@@ -1014,10 +1083,14 @@ def _save_copilot_aggregate(
         "active_users": active_users,
         "app_active_users": app_active_users,
         "observed_app_active_users": observed_app_active_users,
+
+        # Fail closed until summary population compatibility
+        # and combined disclosure validation are implemented.
+        "summary_app_active_users": null(),
+
         **metrics,
     }
 
-    from sqlalchemy import cast, or_, null
     from sqlalchemy.dialects.postgresql import JSONB
 
     # Use SQL NULL for unavailable observed activity, consistent
@@ -1026,7 +1099,11 @@ def _save_copilot_aggregate(
         values["observed_app_active_users"] = null()
 
     key_fields = {"scope", "scope_key", "period_code", "report_refresh_date"}
-    json_fields = {"app_active_users", "observed_app_active_users"}
+    json_fields = {
+        "app_active_users",
+        "observed_app_active_users",
+        "summary_app_active_users",
+    }
 
     statement = insert(CopilotUsageAggregate).values(**values)
     update_fields = {

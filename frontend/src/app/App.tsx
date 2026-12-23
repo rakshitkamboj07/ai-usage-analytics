@@ -58,6 +58,10 @@ const CopilotPaid = lazy(
   () => import("../pages/copilot-paid/CopilotPaid"),
 );
 
+const CopilotStudio = lazy(
+  () => import("../pages/copilot-studio/CopilotStudio"),
+);
+
 const TeamsPremium = lazy(
   () => import("../pages/teams-premium/TeamsPremium"),
 );
@@ -86,6 +90,10 @@ const LicenseUtilization = lazy(
   () => import("../pages/license-utilization/LicenseUtilization"),
 );
 
+const CostCentres = lazy(
+  () => import("../pages/cost-centres/CostCentres"),
+);
+
 const SeatOptimization = lazy(
   () => import("../pages/seat-optimization/SeatOptimization"),
 );
@@ -110,9 +118,11 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.SETTINGS,
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
+  APP_ROUTES.COPILOT_STUDIO,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
   APP_ROUTES.EXECUTIVE_SUMMARY,
+  APP_ROUTES.COST_CENTRES,
   APP_ROUTES.SEAT_OPTIMIZATION,
   APP_ROUTES.DATA_SOURCES,
   APP_ROUTES.USERS_DEPARTMENTS,
@@ -512,6 +522,18 @@ function ApplicationRoutes({
             }
           />
 
+          <Route
+            path={APP_ROUTES.COPILOT_STUDIO}
+            element={
+              <LazyPage>
+                <CopilotStudio
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope}
+                />
+              </LazyPage>
+            }
+          />
+
           {/* =================================
               Teams Premium
               ================================= */}
@@ -587,13 +609,30 @@ function ApplicationRoutes({
           <Route
             path={APP_ROUTES.RECOMMENDATIONS}
             element={
-              previewMode ? (
+              previewMode && !previewAccessEnabled ? (
                 <PreviewUnavailable />
               ) : (
                 <LazyPage>
-                  <Recommendations />
+                  <Recommendations
+                    enabled={previewAccessEnabled}
+                    cacheScope={cacheScope ?? "disabled"}
+                  />
                 </LazyPage>
               )
+            }
+          />
+
+          <Route
+            path={APP_ROUTES.COST_CENTRES}
+            element={
+              <LazyPage>
+                <CostCentres
+                  enabled={previewAccessEnabled}
+                  cacheScope={cacheScope ?? "disabled"}
+                  isAdmin={false}
+                  allowLocalPreview={previewAccessEnabled}
+                />
+              </LazyPage>
             }
           />
 

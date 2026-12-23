@@ -191,6 +191,32 @@ def count_records(db: Session) -> int:
     )
 
 
+
+@pytest.fixture
+def approved_snapshot_persistence(monkeypatch):
+    """
+    Simulate historical persistence approval
+    for selected database tests only.
+    """
+    from app.core.config import settings
+
+    controls = (
+        "GRAPH_SYNC_LIVE_ENABLED",
+        "GRAPH_HISTORICAL_SYNC_ENABLED",
+        "PRIVACY_LIVE_DATA_RELEASE_APPROVED",
+        "PRIVACY_HISTORICAL_PERSISTENCE_APPROVED",
+        "PRIVACY_HISTORICAL_RETENTION_APPROVED",
+    )
+
+    for control in controls:
+        monkeypatch.setattr(
+            settings,
+            control,
+            True,
+        )
+
+
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_insert_historical_snapshot(trend_engine):
 
     with Session(bind=trend_engine) as db:
@@ -207,6 +233,7 @@ def test_insert_historical_snapshot(trend_engine):
         assert count_records(db) == 90
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_duplicate_snapshot_is_idempotent(
     trend_engine,
 ):
@@ -228,6 +255,7 @@ def test_duplicate_snapshot_is_idempotent(
             assert count_records(db) == 90
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_existing_snapshot_is_updated(
     trend_engine,
 ):
@@ -256,6 +284,7 @@ def test_existing_snapshot_is_updated(
             assert set(values) == {70}
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_new_snapshot_replaces_old_snapshot(
     trend_engine,
 ):
@@ -291,6 +320,7 @@ def test_new_snapshot_replaces_old_snapshot(
             assert dates == [new_refresh]
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_older_snapshot_is_rejected(
     trend_engine,
 ):
@@ -325,6 +355,7 @@ def test_older_snapshot_is_rejected(
         assert count_records(db) == 90
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_transaction_rollback(trend_engine):
 
     with Session(bind=trend_engine) as db:
@@ -343,6 +374,7 @@ def test_transaction_rollback(trend_engine):
         assert count_records(db) == 0
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_outer_transaction_rollback(
     trend_engine,
 ):
@@ -413,6 +445,7 @@ def test_prompt_persistence_is_rejected(
         assert count_records(db) == 0
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_invalid_snapshot_size_is_rejected(
     trend_engine,
 ):
@@ -434,6 +467,7 @@ def test_invalid_snapshot_size_is_rejected(
         assert count_records(db) == 0
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_active_transaction_is_required(
     trend_engine,
 ):
@@ -1049,6 +1083,7 @@ def test_application_persistence_remains_prohibited(
 
 
 
+@pytest.mark.usefixtures("approved_snapshot_persistence")
 def test_unchanged_historical_snapshot_preserves_row_versions(
     trend_engine,
 ):
