@@ -1,10 +1,4 @@
 import {
-  initializePreferences,
-  getPreferredLandingPage,
-  subscribeToPreferenceChanges,
-} from "../pages/settings/settings.preferences";
-
-import {
   lazy,
   Suspense,
   useEffect,
@@ -31,6 +25,28 @@ import {
 import DashboardLayout from "../components/layout/DashboardLayout";
 
 import {
+  HeaderPreviewProvider,
+} from "../components/layout/Header";
+
+import {
+  resetPreviewMode,
+  usePreviewMode,
+} from "../services/previewMode";
+
+import {
+  ADMIN_ROUTE,
+  AdminDashboardRoute,
+  AdminAccessProvider,
+  useAdminReportExportEnabled,
+} from "../pages/admin/AdminIntegration";
+
+import {
+  initializePreferences,
+  getPreferredLandingPage,
+  subscribeToPreferenceChanges,
+} from "../pages/settings/settings.preferences";
+
+import {
   APP_ROUTES,
   DEFAULT_ROUTE,
   allNavigationItems,
@@ -46,9 +62,9 @@ import {
   clearPreviewSession,
 } from "../services/previewSession";
 
-/* =========================================
-   Lazy Loaded Pages
-   ========================================= */
+/* ============================================================
+   SECTION 01 - Lazy Loaded Pages
+   ============================================================ */
 
 const Dashboard = lazy(
   () => import("../features/dashboard/Dashboard"),
@@ -106,23 +122,24 @@ const ReportExports = lazy(
   () => import("../pages/report-exports/ReportExports"),
 );
 
-/* =========================================
-   Implemented Application Routes
-   ========================================= */
-
 const SettingsPage = lazy(
   () => import("../pages/settings/Settings"),
 );
 
+/* ============================================================
+   SECTION 02 - Implemented Application Routes
+   ============================================================ */
+
 const implementedRoutes = new Set<string>([
+  ADMIN_ROUTE,
   APP_ROUTES.SETTINGS,
   APP_ROUTES.DASHBOARD,
   APP_ROUTES.COPILOT_PAID,
   APP_ROUTES.COPILOT_STUDIO,
   APP_ROUTES.TEAMS_PREMIUM,
   APP_ROUTES.RECOMMENDATIONS,
-  APP_ROUTES.EXECUTIVE_SUMMARY,
   APP_ROUTES.COST_CENTRES,
+  APP_ROUTES.EXECUTIVE_SUMMARY,
   APP_ROUTES.SEAT_OPTIMIZATION,
   APP_ROUTES.DATA_SOURCES,
   APP_ROUTES.USERS_DEPARTMENTS,
@@ -132,18 +149,22 @@ const implementedRoutes = new Set<string>([
   APP_ROUTES.REPORT_EXPORTS,
 ]);
 
+/* ============================================================
+   SECTION 03 - Preview Session Duration
+   ============================================================ */
+
 const SESSION_DURATION_MS = 30 * 60 * 1000;
 
-/* =========================================
-   Page Loading
-   ========================================= */
+/* ============================================================
+   SECTION 04 - Page Loading Component
+   ============================================================ */
 
 function PageLoading() {
   return (
     <div
       className="
-        flex min-h-[320px] items-center
-        justify-center
+        flex min-h-[320px]
+        items-center justify-center
       "
       role="status"
     >
@@ -168,6 +189,10 @@ function PageLoading() {
   );
 }
 
+/* ============================================================
+   SECTION 05 - Lazy Page Wrapper
+   ============================================================ */
+
 function LazyPage({
   children,
 }: {
@@ -180,9 +205,9 @@ function LazyPage({
   );
 }
 
-/* =========================================
-   Unavailable Features
-   ========================================= */
+/* ============================================================
+   SECTION 06 - Unimplemented Page
+   ============================================================ */
 
 function ComingSoon({
   title,
@@ -217,6 +242,10 @@ function ComingSoon({
   );
 }
 
+/* ============================================================
+   SECTION 07 - Preview Unavailable
+   ============================================================ */
+
 function PreviewUnavailable() {
   return (
     <ComingSoon
@@ -229,9 +258,9 @@ function PreviewUnavailable() {
   );
 }
 
-/* =========================================
-   Local Preview Session Screen
-   ========================================= */
+/* ============================================================
+   SECTION 08 - Local Preview Authentication Screen
+   ============================================================ */
 
 function PreviewSessionScreen({
   onConnect,
@@ -384,17 +413,45 @@ function PreviewSessionScreen({
   );
 }
 
-/* =========================================
-   Application Routes
-   ========================================= */
+/* ============================================================
+   SECTION 09 - Report Export Authorization Guard
+   ============================================================ */
+
+function ReportPreviewGuard({
+  previewMode,
+  children,
+}: {
+  readonly previewMode: boolean;
+  readonly children: ReactNode;
+}) {
+  const canExport =
+    useAdminReportExportEnabled();
+
+  if (previewMode && !canExport) {
+    return (
+      <Navigate
+        to={APP_ROUTES.DASHBOARD}
+        replace
+      />
+    );
+  }
+
+  return <>{children}</>;
+}
+
+/* ============================================================
+   SECTION 10 - Application Route Properties
+   ============================================================ */
 
 interface ApplicationRoutesProps {
   readonly previewMode: boolean;
-
   readonly cacheScope: string | null;
-
   readonly onEndSession?: () => void;
 }
+
+/* ============================================================
+   SECTION 11 - Application Routes
+   ============================================================ */
 
 function ApplicationRoutes({
   previewMode,
@@ -402,434 +459,526 @@ function ApplicationRoutes({
   onEndSession,
 }: ApplicationRoutesProps) {
 
-  /* =======================================
-     Validate Local Preview Access
-     ======================================= */
+  /* ----------------------------------------------------------
+     Preview Session Validation
+     ---------------------------------------------------------- */
 
   const previewAccessEnabled =
     previewMode &&
-
     cacheScope !== null &&
-
     hasActivePreviewSession(cacheScope);
 
-  /* =======================================
-     Restricted Adoption Preview
-     ======================================= */
+  /* ----------------------------------------------------------
+     Department Adoption Preview
+     ---------------------------------------------------------- */
 
   const departmentAdoptionPreviewEnabled =
     previewAccessEnabled &&
-
     isDepartmentAdoptionPreviewEnabled();
 
-  /* =======================================
-     Restricted Real-Data Report Preview
+  /* ----------------------------------------------------------
+     Admin and User Preview Mode
+     ---------------------------------------------------------- */
 
-     Frontend request permission only.
+  const selectedMode =
+    usePreviewMode(cacheScope);
 
-     Backend approval remains mandatory.
+  const adminPreview =
+    previewAccessEnabled &&
+    selectedMode === "admin";
 
-     Does not grant administrator access,
-     report generation or download access.
-     ======================================= */
+  /* ----------------------------------------------------------
+     Report Export Preview
+     ---------------------------------------------------------- */
 
   const reportPreviewEnabled =
-    previewAccessEnabled &&
-
+    adminPreview &&
     isReportPreviewEnabled();
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route
-          element={
-            <DashboardLayout
-              {...(onEndSession
-                ? { onEndSession }
-                : {})}
-            />
+
+      <AdminAccessProvider
+        cacheScope={cacheScope}
+        previewAccessEnabled={adminPreview}
+      >
+
+        <HeaderPreviewProvider
+          cacheScope={
+            previewAccessEnabled
+              ? cacheScope
+              : null
           }
         >
-          <Route
-            index
-            element={
-              <Navigate
-                to={getPreferredLandingPage()}
-                replace
-              />
+
+          <Routes
+            key={
+              previewMode
+                ? selectedMode
+                : "production"
             }
-          />
+          >
 
-          {/* =================================
-              Overview Dashboard
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.DASHBOARD}
-            element={
-              <LazyPage>
-                <Dashboard
-                  access={{
-                    enabled:
-                      previewAccessEnabled,
-
-                    cacheScope:
-                      cacheScope ?? "disabled",
-
-                    canViewCosts: false,
-
-                    isAdmin: false,
-
-                    allowDepartmentAdoptionPreview:
-                      false,
-                  }}
+            <Route
+              element={
+                <DashboardLayout
+                  {...(
+                    onEndSession
+                      ? { onEndSession }
+                      : {}
+                  )}
                 />
-              </LazyPage>
-            }
-          />
+              }
+            >
 
-          {/* =================================
-              Paid Copilot Dashboard
-              ================================= */}
+              {/* ==========================================
+                  01 - Administration Dashboard
+                  ========================================== */}
 
-          <Route
-            path={APP_ROUTES.COPILOT_PAID}
-            element={
-              <LazyPage>
-                <CopilotPaid
-                  access={{
-                    enabled:
-                      previewAccessEnabled,
-
-                    cacheScope:
-                      cacheScope ?? "disabled",
-
-                    canViewCosts: false,
-
-                    isAdmin: false,
-
-                    canViewDepartmentLicenseDetail:
-                      false,
-
-                    canViewDepartmentAdoptionDetail:
-                      false,
-
-                    allowDepartmentAdoptionPreview:
-                      departmentAdoptionPreviewEnabled,
-                  }}
-                />
-              </LazyPage>
-            }
-          />
-
-          <Route
-            path={APP_ROUTES.COPILOT_STUDIO}
-            element={
-              <LazyPage>
-                <CopilotStudio
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Teams Premium
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.TEAMS_PREMIUM}
-            element={
-              <LazyPage>
-                <TeamsPremium
-                  access={{
-                    enabled:
-                      previewAccessEnabled,
-
-                    cacheScope:
-                      cacheScope ?? "disabled",
-
-                    canViewCosts: false,
-
-                    isAdmin: false,
-
-                    canViewDepartmentLicenseDetail:
-                      false,
-
-                    canViewDepartmentAdoptionDetail:
-                      false,
-
-                    allowDepartmentAdoptionPreview:
-                      false,
-                  }}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Executive Summary
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.EXECUTIVE_SUMMARY}
-            element={
-              <LazyPage>
-                <ExecutiveSummary
-                  access={{
-                    enabled:
-                      previewAccessEnabled,
-
-                    cacheScope:
-                      cacheScope ?? "disabled",
-
-                    canViewCosts: false,
-
-                    isAdmin: false,
-
-                    canViewDepartmentLicenseDetail:
-                      false,
-
-                    canViewDepartmentAdoptionDetail:
-                      false,
-
-                    allowDepartmentAdoptionPreview:
-                      false,
-                  }}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Recommendations
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.RECOMMENDATIONS}
-            element={
-              previewMode && !previewAccessEnabled ? (
-                <PreviewUnavailable />
-              ) : (
-                <LazyPage>
-                  <Recommendations
-                    enabled={previewAccessEnabled}
-                    cacheScope={cacheScope ?? "disabled"}
-                  />
-                </LazyPage>
-              )
-            }
-          />
-
-          <Route
-            path={APP_ROUTES.COST_CENTRES}
-            element={
-              <LazyPage>
-                <CostCentres
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                  isAdmin={false}
-                  allowLocalPreview={previewAccessEnabled}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Users and Departments
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.USERS_DEPARTMENTS}
-            element={
-              <LazyPage>
-                <UsersDepartments
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Application Surface Usage
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.APP_SURFACE_USAGE}
-            element={
-              <LazyPage>
-                <AppSurfaceUsage
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Adoption and Engagement
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.ADOPTION_ENGAGEMENT}
-            element={
-              <LazyPage>
-                <AdoptionEngagement
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              License Utilization
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.LICENSE_UTILIZATION}
-            element={
-              <LazyPage>
-                <LicenseUtilization
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Seat Optimization
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.SEAT_OPTIMIZATION}
-            element={
-              <LazyPage>
-                <SeatOptimization
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                  canViewCosts={false}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Data Sources
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.DATA_SOURCES}
-            element={
-              <LazyPage>
-                <DataSources
-                  enabled={previewAccessEnabled}
-                  cacheScope={cacheScope ?? "disabled"}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Report Exports
-
-              Approved local sessions can request
-              real-data report preview metadata.
-
-              Full report operations remain
-              disabled until authorized access
-              is integrated.
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.REPORT_EXPORTS}
-            element={
-              <LazyPage>
-                <ReportExports
-                  key={cacheScope ?? "disabled"}
-                  enabled={reportPreviewEnabled && isReportGenerationEnabled()}
-                  previewEnabled={reportPreviewEnabled}
-                  canViewRecommendations={false}
-                />
-              </LazyPage>
-            }
-          />
-
-          {/* =================================
-              Remaining Unimplemented Routes
-              ================================= */}
-
-          <Route
-            path={APP_ROUTES.SETTINGS}
-            element={
-              <LazyPage>
-                <SettingsPage
-                  preview={previewMode}
-                  active={previewAccessEnabled}
-                  reports={reportPreviewEnabled}
-                  generation={
-                    reportPreviewEnabled &&
-                    isReportGenerationEnabled()
-                  }
-                  end={onEndSession}
-                />
-              </LazyPage>
-            }
-          />
-
-          {allNavigationItems.filter(
-              (item) =>
-                !implementedRoutes.has(item.path),
-            )
-            .map((item) => (
               <Route
-                key={item.path}
-                path={item.path}
+                path={ADMIN_ROUTE}
                 element={
-                  <ComingSoon
-                    title={item.label}
-                    description="
-                      This feature is currently
-                      under development.
-                    "
+                  previewMode && !adminPreview ? (
+                    <Navigate
+                      to={APP_ROUTES.DASHBOARD}
+                      replace
+                    />
+                  ) : (
+                    <AdminDashboardRoute />
+                  )
+                }
+              />
+
+              {/* ==========================================
+                  02 - Default Landing Page
+                  ========================================== */}
+
+              <Route
+                index
+                element={
+                  <Navigate
+                    to={getPreferredLandingPage()}
+                    replace
                   />
                 }
               />
-            ))}
 
-          {/* =================================
-              Fallback Route
-              ================================= */}
+              {/* ==========================================
+                  03 - Main Dashboard
+                  ========================================== */}
 
-          <Route
-            path="*"
-            element={
-              <Navigate
-                to={DEFAULT_ROUTE}
-                replace
+              <Route
+                path={APP_ROUTES.DASHBOARD}
+                element={
+                  <LazyPage>
+                    <Dashboard
+                      access={{
+                        enabled:
+                          previewAccessEnabled,
+
+                        cacheScope:
+                          cacheScope ?? "disabled",
+
+                        canViewCosts:
+                          false,
+
+                        isAdmin:
+                          false,
+
+                        allowDepartmentAdoptionPreview:
+                          false,
+                      }}
+                    />
+                  </LazyPage>
+                }
               />
-            }
-          />
-        </Route>
-      </Routes>
+
+              {/* ==========================================
+                  04 - Microsoft 365 Copilot
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.COPILOT_PAID}
+                element={
+                  <LazyPage>
+                    <CopilotPaid
+                      access={{
+                        enabled:
+                          previewAccessEnabled,
+
+                        cacheScope:
+                          cacheScope ?? "disabled",
+
+                        canViewCosts:
+                          false,
+
+                        isAdmin:
+                          false,
+
+                        canViewDepartmentLicenseDetail:
+                          false,
+
+                        canViewDepartmentAdoptionDetail:
+                          false,
+
+                        allowDepartmentAdoptionPreview:
+                          departmentAdoptionPreviewEnabled,
+                      }}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  05 - Microsoft Copilot Studio
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.COPILOT_STUDIO}
+                element={
+                  <LazyPage>
+                    <CopilotStudio
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  06 - Teams Premium
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.TEAMS_PREMIUM}
+                element={
+                  <LazyPage>
+                    <TeamsPremium
+                      access={{
+                        enabled:
+                          previewAccessEnabled,
+
+                        cacheScope:
+                          cacheScope ?? "disabled",
+
+                        canViewCosts:
+                          false,
+
+                        isAdmin:
+                          false,
+
+                        canViewDepartmentLicenseDetail:
+                          false,
+
+                        canViewDepartmentAdoptionDetail:
+                          false,
+
+                        allowDepartmentAdoptionPreview:
+                          false,
+                      }}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  07 - Executive Summary
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.EXECUTIVE_SUMMARY}
+                element={
+                  <LazyPage>
+                    <ExecutiveSummary
+                      access={{
+                        enabled:
+                          previewAccessEnabled,
+
+                        cacheScope:
+                          cacheScope ?? "disabled",
+
+                        canViewCosts:
+                          false,
+
+                        isAdmin:
+                          false,
+
+                        canViewDepartmentLicenseDetail:
+                          false,
+
+                        canViewDepartmentAdoptionDetail:
+                          false,
+
+                        allowDepartmentAdoptionPreview:
+                          false,
+                      }}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  08 - Recommendations
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.RECOMMENDATIONS}
+                element={
+                  previewMode &&
+                  !previewAccessEnabled ? (
+                    <PreviewUnavailable />
+                  ) : (
+                    <LazyPage>
+                      <Recommendations
+                        key={cacheScope ?? "disabled"}
+                        enabled={previewAccessEnabled}
+                        cacheScope={cacheScope ?? "disabled"}
+                      />
+                    </LazyPage>
+                  )
+                }
+              />
+
+              {/* ==========================================
+                  09 - Users and Departments
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.USERS_DEPARTMENTS}
+                element={
+                  <LazyPage>
+                    <UsersDepartments
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope ?? "disabled"}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  10 - Application Surface Usage
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.APP_SURFACE_USAGE}
+                element={
+                  <LazyPage>
+                    <AppSurfaceUsage
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope ?? "disabled"}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  11 - Adoption and Engagement
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.ADOPTION_ENGAGEMENT}
+                element={
+                  <LazyPage>
+                    <AdoptionEngagement
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope ?? "disabled"}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  12 - License Utilization
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.LICENSE_UTILIZATION}
+                element={
+                  <LazyPage>
+                    <LicenseUtilization
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope ?? "disabled"}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  13 - Seat Optimization
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.SEAT_OPTIMIZATION}
+                element={
+                  <LazyPage>
+                    <SeatOptimization
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope ?? "disabled"}
+                      canViewCosts={false}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  14 - Data Sources
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.DATA_SOURCES}
+                element={
+                  <LazyPage>
+                    <DataSources
+                      enabled={previewAccessEnabled}
+                      cacheScope={cacheScope ?? "disabled"}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  15 - Report Exports
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.REPORT_EXPORTS}
+                element={
+                  <ReportPreviewGuard
+                    previewMode={previewMode}
+                  >
+                    <LazyPage>
+                      <ReportExports
+                        key={cacheScope ?? "disabled"}
+                        enabled={
+                          reportPreviewEnabled &&
+                          isReportGenerationEnabled()
+                        }
+                        previewEnabled={
+                          reportPreviewEnabled
+                        }
+                        canViewRecommendations={false}
+                      />
+                    </LazyPage>
+                  </ReportPreviewGuard>
+                }
+              />
+
+              {/* ==========================================
+                  16 - Cost Centres and Employee Directory
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.COST_CENTRES}
+                element={
+                  previewMode &&
+                  !previewAccessEnabled ? (
+                    <PreviewUnavailable />
+                  ) : (
+                    <LazyPage>
+                      <CostCentres
+                        key={cacheScope ?? "disabled"}
+                        enabled={previewAccessEnabled}
+                        cacheScope={cacheScope ?? "disabled"}
+                        isAdmin={false}
+                        allowLocalPreview={
+                          previewAccessEnabled
+                        }
+                      />
+                    </LazyPage>
+                  )
+                }
+              />
+
+              {/* ==========================================
+                  17 - Application Settings
+                  ========================================== */}
+
+              <Route
+                path={APP_ROUTES.SETTINGS}
+                element={
+                  <LazyPage>
+                    <SettingsPage
+                      preview={previewMode}
+                      active={previewAccessEnabled}
+                      reports={reportPreviewEnabled}
+                      generation={
+                        reportPreviewEnabled &&
+                        isReportGenerationEnabled()
+                      }
+                      end={onEndSession}
+                    />
+                  </LazyPage>
+                }
+              />
+
+              {/* ==========================================
+                  18 - Remaining Unimplemented Routes
+                  ========================================== */}
+
+              {allNavigationItems
+                .filter(
+                  (item) =>
+                    !implementedRoutes.has(item.path),
+                )
+                .map((item) => (
+                  <Route
+                    key={item.path}
+                    path={item.path}
+                    element={
+                      <ComingSoon
+                        title={item.label}
+                        description="
+                          This feature is currently
+                          under development.
+                        "
+                      />
+                    }
+                  />
+                ))}
+
+              {/* ==========================================
+                  19 - Unknown Route Redirection
+                  ========================================== */}
+
+              <Route
+                path="*"
+                element={
+                  <Navigate
+                    to={DEFAULT_ROUTE}
+                    replace
+                  />
+                }
+              />
+
+            </Route>
+
+          </Routes>
+
+        </HeaderPreviewProvider>
+
+      </AdminAccessProvider>
+
     </BrowserRouter>
   );
 }
 
-/* =========================================
-   Local Preview Application
-   ========================================= */
+/* ============================================================
+   SECTION 12 - Local Preview Application
+   ============================================================ */
 
 function LocalPreviewApplication() {
+
   const queryClient = useQueryClient();
 
   const [cacheScope, setCacheScope] =
     useState<string | null>(null);
 
+  /* ----------------------------------------------------------
+     Start Preview Session
+     ---------------------------------------------------------- */
+
   function handleConnect(token: string) {
+
     const scope =
       startPreviewSession(token);
 
@@ -837,11 +986,20 @@ function LocalPreviewApplication() {
 
     queryClient.clear();
 
+    resetPreviewMode();
+
     setCacheScope(scope);
   }
 
+  /* ----------------------------------------------------------
+     End Preview Session
+     ---------------------------------------------------------- */
+
   function handleDisconnect() {
+
     clearPreviewSession();
+
+    resetPreviewMode();
 
     setCacheScope(null);
 
@@ -850,11 +1008,12 @@ function LocalPreviewApplication() {
     queryClient.clear();
   }
 
-  /* =======================================
-     Preview Session Expiration
-     ======================================= */
+  /* ----------------------------------------------------------
+     Automatic Session Expiration
+     ---------------------------------------------------------- */
 
   useEffect(() => {
+
     if (cacheScope === null) {
       return;
     }
@@ -862,7 +1021,10 @@ function LocalPreviewApplication() {
     const activeScope = cacheScope;
 
     function endSession() {
+
       clearPreviewSession();
+
+      resetPreviewMode();
 
       setCacheScope(null);
 
@@ -872,6 +1034,7 @@ function LocalPreviewApplication() {
     }
 
     function verifySession() {
+
       if (
         !hasActivePreviewSession(
           activeScope,
@@ -906,6 +1069,7 @@ function LocalPreviewApplication() {
     verifySession();
 
     return () => {
+
       window.clearTimeout(timeoutId);
 
       window.clearInterval(intervalId);
@@ -920,11 +1084,15 @@ function LocalPreviewApplication() {
         verifySession,
       );
     };
+
   }, [cacheScope, queryClient]);
+
+  /* ----------------------------------------------------------
+     Validate Active Session
+     ---------------------------------------------------------- */
 
   if (
     cacheScope === null ||
-
     !hasActivePreviewSession(cacheScope)
   ) {
     return (
@@ -934,8 +1102,17 @@ function LocalPreviewApplication() {
     );
   }
 
+  /* ----------------------------------------------------------
+     Render Authenticated Preview
+     ---------------------------------------------------------- */
+
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
+    <div
+      className="
+        flex h-dvh min-h-0
+        flex-col overflow-hidden
+      "
+    >
       <ApplicationRoutes
         previewMode={true}
         cacheScope={cacheScope}
@@ -945,11 +1122,15 @@ function LocalPreviewApplication() {
   );
 }
 
-/* =========================================
-   Application Entry
-   ========================================= */
+/* ============================================================
+   SECTION 13 - Main Application Entry Point
+   ============================================================ */
 
 export default function App() {
+
+  /* ----------------------------------------------------------
+     Initialize Application Preferences
+     ---------------------------------------------------------- */
 
   useEffect(() => {
 
@@ -961,12 +1142,25 @@ export default function App() {
 
   }, []);
 
+  /* ----------------------------------------------------------
+     Local Development Preview
+     ---------------------------------------------------------- */
+
   if (isPreviewEnabled()) {
     return <LocalPreviewApplication />;
   }
 
+  /* ----------------------------------------------------------
+     Standard Application
+     ---------------------------------------------------------- */
+
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
+    <div
+      className="
+        flex h-dvh min-h-0
+        flex-col overflow-hidden
+      "
+    >
       <ApplicationRoutes
         previewMode={false}
         cacheScope={null}
@@ -974,22 +1168,3 @@ export default function App() {
     </div>
   );
 }
-
-/* =========================================
-   Implementation Notes
-
-   - Existing application routes preserved.
-   - Existing dashboard layout preserved.
-   - Existing local session security preserved.
-   - Restricted adoption preview preserved.
-   - Independent report preview permission.
-   - Report preview disabled by default.
-   - Session-specific report component reset.
-   - No administrator impersonation.
-   - Report generation remains restricted.
-   - Report downloads remain restricted.
-   - Recommendations remain restricted.
-   - Backend approval remains mandatory.
-   - Microsoft Entra login remains separate.
-
-   ========================================= */

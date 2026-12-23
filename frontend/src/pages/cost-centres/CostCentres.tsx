@@ -506,42 +506,7 @@ function OverviewError({
    06. Employee Access Information
    ========================================= */
 
-function EmployeeAccessNotice() {
-  return (
-    <div
-      role="status"
-      className="
-        flex
-        items-start
-        gap-3
-        rounded-xl
-        border
-        border-amber-200
-        bg-amber-50
-        px-5
-        py-4
-      "
-    >
-      <LockKeyhole
-        size={18}
-        aria-hidden="true"
-        className="mt-0.5 shrink-0 text-amber-600"
-      />
 
-      <div>
-        <p className="text-sm font-semibold text-amber-900">
-          Employee directory access is restricted
-        </p>
-
-        <p className="mt-1 text-xs leading-5 text-amber-800">
-          You can explore department license
-          assignments. Employee-level information
-          requires additional access.
-        </p>
-      </div>
-    </div>
-  );
-}
 
 /* =========================================
    07. Data Source Information
@@ -754,6 +719,11 @@ function CostCentresContent({
   ] = useState<DepartmentFilter>(
     "copilot_paid",
   );
+
+  const [
+    focusedDepartmentId,
+    setFocusedDepartmentId,
+  ] = useState<number | null>(null);
 
   const [
     selectedDepartmentId,
@@ -1039,6 +1009,16 @@ function CostCentresContent({
      Access Control
      ======================================= */
 
+  const focusedDepartmentVisible =
+    !access.canViewEmployees &&
+    focusedDepartmentId !== null &&
+    (
+      overview?.departments.some(
+        (department) =>
+          department.id === focusedDepartmentId,
+      ) ?? false
+    );
+
   if (!access.canViewOverview) {
     return <AccessRestricted />;
   }
@@ -1095,12 +1075,8 @@ function CostCentresContent({
             }
           />
 
-          {/* Employee Access Information */}
 
-          {!access.canViewEmployees &&
-            !overviewQuery.isPending && (
-              <EmployeeAccessNotice />
-            )}
+          
 
           {/* Department Explorer */}
 
@@ -1108,25 +1084,90 @@ function CostCentresContent({
             ref={explorerRef}
             className="scroll-mt-24"
           >
+            {focusedDepartmentVisible && (
+              <div
+                className="
+                  mb-4 flex flex-wrap items-center
+                  justify-between gap-3
+                "
+              >
+                <p
+                  className="text-sm font-medium text-slate-700"
+                  role="status"
+                >
+                  Selected department
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFocusedDepartmentId(null)
+                  }
+                  className="
+                    inline-flex items-center
+                    rounded-lg border border-teal-200
+                    bg-teal-50 px-4 py-2
+                    text-xs font-semibold text-teal-700
+                    cursor-pointer
+                    transition-colors
+                    hover:bg-teal-100
+                    focus-visible:outline-2
+                    focus-visible:outline-teal-600
+                  "
+                >
+                  Show all departments
+                </button>
+              </div>
+            )}
+
             <DepartmentExplorer
               departments={
-                overview?.departments ?? []
+                focusedDepartmentVisible
+                  ? (overview?.departments ?? []).filter(
+                      (department) =>
+                        department.id === focusedDepartmentId,
+                    )
+                  : overview?.departments ?? []
               }
               selectedFilter={selectedFilter}
               selectedDepartmentId={
-                selectedDepartmentId
-              }
-              onFilterChange={
-                handleFilterChange
-              }
-              onDepartmentSelect={
-                handleDepartmentSelect
-              }
-              isLoading={
-                overviewQuery.isPending
-              }
-              employeeAccessEnabled={
                 access.canViewEmployees
+                  ? selectedDepartmentId
+                  : focusedDepartmentVisible
+                    ? focusedDepartmentId
+                    : null
+              }
+              onFilterChange={(filter) => {
+                setFocusedDepartmentId(null);
+                handleFilterChange(filter);
+              }}
+              onDepartmentSelect={(department) => {
+                if (
+                  !access.canViewOverview ||
+                  !overview?.departments.some(
+                    (item) => item.id === department.id,
+                  )
+                ) {
+                  return;
+                }
+
+                if (access.canViewEmployees) {
+                  handleDepartmentSelect(department);
+                  return;
+                }
+
+                setFocusedDepartmentId(
+                  (previous) =>
+                    previous === department.id
+                      ? null
+                      : department.id,
+                );
+              }}
+              isLoading={overviewQuery.isPending}
+              canSelectDepartment={
+                access.canViewOverview &&
+                !overviewQuery.isPending &&
+                !overviewQuery.isError
               }
             />
           </div>

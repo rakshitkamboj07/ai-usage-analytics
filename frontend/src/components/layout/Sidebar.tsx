@@ -1,3 +1,10 @@
+import { isPreviewEnabled } from "../../services/previewSession";
+import {
+  AdminSidebarLink,
+  useAdminReportExportEnabled,
+  AdminAccountRoleBadge,
+} from "../../pages/admin/AdminIntegration";
+
 import {
   useEffect,
   useId,
@@ -729,6 +736,16 @@ export default function Sidebar({
 
   const navigationId = useId();
 
+  const preview = isPreviewEnabled();
+
+  const canExport = useAdminReportExportEnabled();
+
+  const visibleItems = preview && !canExport
+    ? ADMINISTRATION_ITEMS.filter(
+        (item) => item.path !== APP_ROUTES.REPORT_EXPORTS,
+      )
+    : ADMINISTRATION_ITEMS;
+
   const activePage =
     resolveCurrentPlatformPage(
       location.pathname,
@@ -1176,10 +1193,18 @@ export default function Sidebar({
               ================================================== */}
 
           <StandardNavigationGroup
-            title="ADMINISTRATION"
-            items={ADMINISTRATION_ITEMS}
+            title={preview && !canExport ? "WORKSPACE" : "ADMINISTRATION"}
+            items={visibleItems}
             collapsed={collapsed}
           />
+        
+
+          {/* Administration */}
+
+          <AdminSidebarLink
+            collapsed={collapsed}
+          />
+
         </nav>
 
         {/* ====================================================
@@ -1244,7 +1269,7 @@ export default function Sidebar({
                       text-[#94a3b8]
                     "
                   >
-                    Profile &amp; settings
+                    <AdminAccountRoleBadge />
                   </p>
                 </div>
 

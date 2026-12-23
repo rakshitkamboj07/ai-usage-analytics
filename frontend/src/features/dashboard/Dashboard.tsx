@@ -1,3 +1,7 @@
+import { useNavigate } from "react-router-dom";
+import { APP_ROUTES } from "../../config/navigation";
+import { useAdminReportExportEnabled } from "../../pages/admin/AdminIntegration";
+
 import {
   LayoutGrid,
   CalendarDays,
@@ -288,6 +292,8 @@ function hasChartItems(
 export default function Dashboard({
   access,
 }: DashboardProps) {
+  const navigate = useNavigate();
+  const canExport = useAdminReportExportEnabled();
   const dashboard = useDashboardData(access);
 
   const data = dashboard.data;
@@ -983,9 +989,12 @@ export default function Dashboard({
 
           <button
             type="button"
-            disabled
+            disabled={!canExport}
             aria-label="Export report"
-            title="Report export is not yet available."
+            title={canExport ? "Open Report Exports" : "Admin Preview and report generation required"}
+            onClick={() => {
+              if (canExport) navigate(APP_ROUTES.REPORT_EXPORTS);
+            }}
             className="
               flex h-9 shrink-0
               items-center justify-center

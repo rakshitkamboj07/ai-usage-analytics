@@ -18,6 +18,12 @@ import {
 } from "../../../services/previewSession";
 
 import {
+  getPreviewMode,
+  usePreviewMode,
+  canUseAdminPreview,
+} from "../../../services/previewMode";
+
+import {
   mapCostCentresOverview,
   mapDepartmentEmployees,
 } from "../costCentres.mapper";
@@ -82,13 +88,14 @@ function isValidDepartmentId(
 }
 
 /* =========================================
-   05. Access Validation
+   05. Role-Based Access Validation
    ========================================= */
 
 function canAccessCostCentres(
   options: CostCentresQueryOptions,
   employeeAccess: boolean,
 ): boolean {
+
   const scope = resolveCacheScope(options);
 
   if (
@@ -99,6 +106,7 @@ function canAccessCostCentres(
   }
 
   if (isPreviewEnabled()) {
+
     if (
       options.allowLocalPreview !== true ||
       !hasActivePreviewSession(scope)
@@ -106,23 +114,46 @@ function canAccessCostCentres(
       return false;
     }
 
-    return employeeAccess
-      ? isCostCentreEmployeePreviewEnabled()
-      : isCostCentresPreviewEnabled();
+    // Department overview is available
+    // in both authorized preview modes.
+
+    if (!employeeAccess) {
+      return isCostCentresPreviewEnabled();
+    }
+
+    // Individual employee information
+    // requires active Admin Preview.
+
+    return (
+      import.meta.env.DEV &&
+      isCostCentresPreviewEnabled() &&
+      isCostCentreEmployeePreviewEnabled() &&
+      canUseAdminPreview(scope) &&
+      getPreviewMode(scope) === "admin"
+    );
   }
+
+  // Existing production authorization.
 
   return options.isAdmin === true;
 }
 
 /* =========================================
-   06. Reactive Preview Session Validation
+   06. Reactive Preview Access Validation
    ========================================= */
 
 function useCostCentreAccess(
   options: CostCentresQueryOptions,
   employeeAccess: boolean,
 ): boolean {
-  return useSyncExternalStore(
+
+  const scope = resolveCacheScope(options);
+
+  const selectedMode = usePreviewMode(
+    scope === "disabled" ? null : scope,
+  );
+
+  const sessionAccess = useSyncExternalStore(
     subscribePreviewSession,
 
     () =>
@@ -133,6 +164,16 @@ function useCostCentreAccess(
 
     () => false,
   );
+
+  if (
+    isPreviewEnabled() &&
+    employeeAccess &&
+    selectedMode !== "admin"
+  ) {
+    return false;
+  }
+
+  return sessionAccess;
 }
 
 /* =========================================
@@ -141,6 +182,7 @@ function useCostCentreAccess(
 
 export const costCentreQueryKeys =
   Object.freeze({
+
     overview: (
       scope: string,
       period: ReportingPeriod,
@@ -176,6 +218,7 @@ export function useCostCentresOverview(
   period: ReportingPeriod = "D90",
   options: CostCentresQueryOptions = {},
 ) {
+
   const accessAllowed =
     useCostCentreAccess(
       options,
@@ -191,6 +234,7 @@ export function useCostCentresOverview(
     : "disabled";
 
   return useQuery({
+
     queryKey:
       costCentreQueryKeys.overview(
         scope,
@@ -199,6 +243,7 @@ export function useCostCentresOverview(
 
     queryFn: enabled
       ? async ({ signal }) => {
+
           if (
             !canAccessCostCentres(
               options,
@@ -217,6 +262,7 @@ export function useCostCentresOverview(
             );
 
           if (
+            signal.aborted ||
             !canAccessCostCentres(
               options,
               false,
@@ -261,9 +307,6 @@ export function useCostCentresOverview(
 
 /* =========================================
    09. Department Employee Directory Hook
-
-   Executes only when an authorized user
-   selects a valid department.
    ========================================= */
 
 export function useDepartmentEmployees(
@@ -271,6 +314,7 @@ export function useDepartmentEmployees(
   period: ReportingPeriod = "D90",
   options: CostCentresQueryOptions = {},
 ) {
+
   const accessAllowed =
     useCostCentreAccess(
       options,
@@ -287,6 +331,7 @@ export function useDepartmentEmployees(
     : "disabled";
 
   return useQuery({
+
     queryKey:
       costCentreQueryKeys.employees(
         scope,
@@ -298,7 +343,11 @@ export function useDepartmentEmployees(
       enabled &&
       isValidDepartmentId(departmentId)
         ? async ({ signal }) => {
+
+            // Verify access before requesting data.
+
             if (
+              signal.aborted ||
               !canAccessCostCentres(
                 options,
                 true,
@@ -316,14 +365,17 @@ export function useDepartmentEmployees(
                 { signal },
               );
 
+            // Verify access again after the response.
+
             if (
+              signal.aborted ||
               !canAccessCostCentres(
                 options,
                 true,
               )
             ) {
               throw new Error(
-                "The employee preview session has expired.",
+                "Employee directory access has expired.",
               );
             }
 
@@ -366,6 +418,7 @@ export function useDepartmentEmployees(
 export function useCostCentresAccess(
   options: CostCentresQueryOptions,
 ) {
+
   const canViewOverview =
     useCostCentreAccess(
       options,

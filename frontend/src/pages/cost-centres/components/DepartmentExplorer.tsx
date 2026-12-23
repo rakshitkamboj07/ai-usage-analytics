@@ -53,7 +53,7 @@ interface DepartmentExplorerProps {
 
   readonly isError?: boolean;
 
-  readonly employeeAccessEnabled?: boolean;
+  readonly canSelectDepartment?: boolean;
 }
 
 /* =========================================
@@ -772,7 +772,7 @@ export default function DepartmentExplorer({
   onDepartmentSelect,
   isLoading = false,
   isError = false,
-  employeeAccessEnabled = false,
+  canSelectDepartment = false,
 }: DepartmentExplorerProps) {
   const [search, setSearch] =
     useState("");
@@ -883,8 +883,7 @@ export default function DepartmentExplorer({
           </div>
 
           <p className="mt-1.5 text-sm text-slate-500">
-            Explore license assignments and
-            employee activity by department.
+            Explore license assignments and allocation by department.
           </p>
         </div>
 
@@ -1174,7 +1173,7 @@ export default function DepartmentExplorer({
                   department.id ===
                   selectedDepartmentId
                 }
-                canOpen={employeeAccessEnabled}
+                canOpen={canSelectDepartment}
                 onSelect={() =>
                   onDepartmentSelect(
                     department,
@@ -1189,7 +1188,7 @@ export default function DepartmentExplorer({
             selectedDepartmentId={
               selectedDepartmentId
             }
-            canOpen={employeeAccessEnabled}
+            canOpen={canSelectDepartment}
             onSelect={onDepartmentSelect}
           />
         )}
