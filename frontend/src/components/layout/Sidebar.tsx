@@ -1,3 +1,4 @@
+import { Bot as StudioBot } from "lucide-react";
 import { isPreviewEnabled } from "../../services/previewSession";
 import {
   AdminSidebarLink,
@@ -1038,6 +1039,64 @@ export default function Sidebar({
             />
 
             <div className="space-y-1.5">
+              {/* Microsoft Copilot Studio */}
+
+              <NavLink
+                to={APP_ROUTES.COPILOT_STUDIO}
+                end
+                title="Copilot Studio"
+                aria-label="Copilot Studio"
+                className={({ isActive }) =>
+                  `
+                    group flex min-h-10
+                    w-full items-center
+                    rounded-md px-2 py-2
+                    transition-colors duration-200
+
+                    focus-visible:outline-2
+                    focus-visible:outline-blue-400
+
+                    ${
+                      collapsed
+                        ? "justify-center"
+                        : "gap-3"
+                    }
+
+                    ${
+                      isActive
+                        ? "bg-[#24364e] text-white"
+                        : "bg-[#19212e] text-[#cbd5e1] hover:bg-[#24364e] hover:text-white"
+                    }
+                  `
+                }
+              >
+                <div
+                  className="
+                    flex h-7 w-7 shrink-0
+                    items-center justify-center
+                    rounded-md bg-[#0D9488]
+                    text-white
+                  "
+                >
+                  <StudioBot
+                    size={17}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                {!collapsed && (
+                  <span
+                    className="
+                      min-w-0 flex-1 truncate
+                      text-xs font-medium
+                    "
+                  >
+                    Copilot Studio
+                  </span>
+                )}
+              </NavLink>
+
               {AI_PLATFORMS.map(
                 (platform) => {
                   const expanded =

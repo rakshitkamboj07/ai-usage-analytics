@@ -365,8 +365,8 @@ export function AdminAccessProvider({
 
       sessionAvailable: previewMode
         ? (
-            previewAccessEnabled &&
             cacheScope !== null &&
+            cacheScope.trim().length > 0 &&
             hasActivePreviewSession(cacheScope)
           )
         : (
