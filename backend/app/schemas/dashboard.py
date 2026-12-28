@@ -1,8 +1,32 @@
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+
+# =========================================================
+# Application Summary Types
+# =========================================================
+
+SummaryApplicationKey = Literal[
+    "copilot_chat",
+    "copilot_chat_work",
+    "edge_copilot",
+]
+
+SummaryApplicationCount = Annotated[
+    int,
+    Field(
+        ge=0,
+        le=2_147_483_647,
+        strict=True,
+    ),
+]
+
+
+# =========================================================
+# License Utilization
+# =========================================================
 
 class LicenseUtilization(BaseModel):
     tool_id: int
@@ -21,6 +45,10 @@ class LicenseUtilization(BaseModel):
         ge=0,
     )
 
+
+# =========================================================
+# Dashboard Overview
+# =========================================================
 
 class DashboardOverview(BaseModel):
     period_start: date | None = None
@@ -80,6 +108,24 @@ class DashboardOverview(BaseModel):
         default_factory=dict
     )
 
+    # Microsoft Graph organization-level D90 summary.
+    # These counts are separate from observed activity.
+    # Only approved and privacy-validated values may
+    # be populated by the dashboard service.
+
+    summary_app_active_users: dict[
+        SummaryApplicationKey,
+        SummaryApplicationCount | None,
+    ] = Field(
+        default_factory=dict,
+        description=(
+            "Approved Microsoft Graph D90 application "
+            "summary counts. Missing or privacy-suppressed "
+            "values remain null. An empty dictionary "
+            "indicates that summary data is unavailable."
+        ),
+    )
+
     license_utilization: list[LicenseUtilization] = Field(
         default_factory=list
     )
@@ -91,12 +137,20 @@ class DashboardOverview(BaseModel):
     )
 
 
+# =========================================================
+# Daily Prompt Trend
+# =========================================================
+
 class DailyPromptTrend(BaseModel):
     usage_date: date
     tool_id: int
     tool_name: str
     prompts: int = Field(ge=0)
 
+
+# =========================================================
+# Copilot Period Summary
+# =========================================================
 
 class CopilotPeriodSummary(BaseModel):
     report_refresh_date: date
@@ -122,6 +176,10 @@ class CopilotPeriodSummary(BaseModel):
         ge=0,
     )
 
+
+# =========================================================
+# Historical Copilot Observation
+# =========================================================
 
 class CopilotHistoricalObservation(BaseModel):
     """
@@ -171,6 +229,10 @@ class CopilotHistoricalObservation(BaseModel):
     )
 
 
+# =========================================================
+# Historical Copilot Trend
+# =========================================================
+
 class CopilotHistoricalTrend(BaseModel):
     """
     Historical Copilot reporting snapshot.
@@ -205,6 +267,10 @@ class CopilotHistoricalTrend(BaseModel):
     )
 
 
+# =========================================================
+# Dashboard Trends
+# =========================================================
+
 class DashboardTrends(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
@@ -223,6 +289,10 @@ class DashboardTrends(BaseModel):
         default_factory=list
     )
 
+
+# =========================================================
+# Department Usage
+# =========================================================
 
 class DepartmentUsage(BaseModel):
     department: str
@@ -268,6 +338,10 @@ class DepartmentUsage(BaseModel):
     )
 
 
+# =========================================================
+# Department Breakdown
+# =========================================================
+
 class DepartmentBreakdown(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
@@ -281,6 +355,10 @@ class DepartmentBreakdown(BaseModel):
         default_factory=list
     )
 
+
+# =========================================================
+# Department License Usage
+# =========================================================
 
 class DepartmentLicenseUsage(BaseModel):
     department_id: int
@@ -302,6 +380,10 @@ class DepartmentLicenseUsage(BaseModel):
     )
 
 
+# =========================================================
+# Department License Breakdown
+# =========================================================
+
 class DepartmentLicenseBreakdown(BaseModel):
     departments: list[DepartmentLicenseUsage] = Field(
         default_factory=list
@@ -311,6 +393,10 @@ class DepartmentLicenseBreakdown(BaseModel):
         default_factory=list
     )
 
+
+# =========================================================
+# Dashboard Top User
+# =========================================================
 
 class DashboardTopUser(BaseModel):
     rank: int = Field(ge=1)
@@ -330,6 +416,10 @@ class DashboardTopUser(BaseModel):
         "Low",
     ]
 
+
+# =========================================================
+# Dashboard Top Users
+# =========================================================
 
 class DashboardTopUsers(BaseModel):
     period_code: str = "D90"

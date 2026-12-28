@@ -1,4 +1,3 @@
-
 from datetime import date
 
 from sqlalchemy import (
@@ -57,6 +56,11 @@ class CopilotUsageAggregate(Base):
         CheckConstraint(
             "total_active_days >= 0",
             name="ck_copilot_aggregate_active_days",
+        ),
+        CheckConstraint(
+            "summary_app_active_users IS NULL OR "
+            "(scope = 'organization' AND period_code = 'D90')",
+            name="ck_copilot_aggregate_summary_scope",
         ),
     )
 
@@ -126,9 +130,26 @@ class CopilotUsageAggregate(Base):
 
     # Organization-level observed application counts.
     # No employee identifiers or individual activity dates.
-    observed_app_active_users: Mapped[dict[str, int | None] | None] = (
+
+    observed_app_active_users: Mapped[
+        dict[str, int | None] | None
+    ] = (
         mapped_column(
             JSON,
+            nullable=True,
+        )
+    )
+
+    # Microsoft Graph organization-level D90 summary counts.
+    # Store only privacy-validated application aggregates.
+    # Keep summary counts separate from observed counts.
+    # Unavailable or suppressed values remain null.
+
+    summary_app_active_users: Mapped[
+        dict[str, int | None] | None
+    ] = (
+        mapped_column(
+            JSON(none_as_null=True),
             nullable=True,
         )
     )

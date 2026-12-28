@@ -468,9 +468,9 @@ function InsightCard({
         bg-white px-3 py-2.5
         transition-[border-color,box-shadow]
         duration-300
-        
+
         hover:shadow-sm
-        
+
         motion-reduce:transition-none
         ${styles.border}
       `}

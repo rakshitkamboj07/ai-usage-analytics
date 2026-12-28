@@ -6,7 +6,7 @@ import ExecutiveManagementAttention from
 
 import  ExecutivePerformanceInsights from
   "../../features/executive-summary/components/ExecutivePerformanceInsights";
-  
+
 import { useState } from "react";
 
 import ExecutiveEnterpriseIntelligence from
@@ -896,7 +896,7 @@ export default function ExecutiveSummary({
             executive={executive}
           />
 
-          
+
 
           {/* SECTION 15 - Management Attention */}
 
@@ -905,7 +905,7 @@ export default function ExecutiveSummary({
             onExploreInsight={handleExploreInsight}
           />
 
-          
+
 
           {/* SECTION 17 - Data Sources & Reporting Limitations */}
 

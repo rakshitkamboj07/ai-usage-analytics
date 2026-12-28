@@ -1,81 +1,183 @@
+import os
+
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-
 from alembic import context
+from sqlalchemy import text
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
+from app.core.config import settings
+from app.db.base import Base
+from app.db.session import engine
+from app.models import *
+
+
+# ============================================================
+# SECTION 01 - Alembic Configuration
+# ============================================================
+
 config = context.config
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-from app.db.base import Base
-from app.models import *
+
+# ============================================================
+# SECTION 02 - SQLAlchemy Model Metadata
+# ============================================================
 
 target_metadata = Base.metadata
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
 
+
+# ============================================================
+# SECTION 03 - Approved Local Database Targets
+# ============================================================
+
+ALLOWED_HOSTS = (
+    "localhost",
+    "127.0.0.1",
+)
+
+ALLOWED_PORT = 5432
+
+DEFAULT_DATABASE_TARGET = (
+    "ai_usage_analytics",
+    "ai_usage_user",
+)
+
+
+# ============================================================
+# SECTION 04 - Resolve Expected Database Target
+# ============================================================
+
+def expected_database_target() -> tuple[str, str]:
+
+    target = os.getenv(
+        "ALEMBIC_LOCAL_TARGET",
+        "default",
+    )
+
+    if target == "default":
+        return DEFAULT_DATABASE_TARGET
+
+    if (
+        target == "ai_analytics"
+        and settings.ENVIRONMENT == "development"
+    ):
+        return (
+            "ai_analytics",
+            "postgres",
+        )
+
+    raise RuntimeError(
+        "Migration blocked: unapproved database target."
+    )
+
+
+# ============================================================
+# SECTION 05 - Database Target Validation
+# ============================================================
+
+def validate_database_target() -> None:
+
+    expected_database, expected_user = (
+        expected_database_target()
+    )
+
+    if engine.url.get_backend_name() != "postgresql":
+        raise RuntimeError(
+            "Migration blocked: PostgreSQL is required."
+        )
+
+    if engine.url.host not in ALLOWED_HOSTS:
+        raise RuntimeError(
+            "Migration blocked: unexpected database host."
+        )
+
+    if engine.url.port != ALLOWED_PORT:
+        raise RuntimeError(
+            "Migration blocked: unexpected database port."
+        )
+
+    if engine.url.database != expected_database:
+        raise RuntimeError(
+            "Migration blocked: unexpected database name."
+        )
+
+    if engine.url.username != expected_user:
+        raise RuntimeError(
+            "Migration blocked: unexpected database user."
+        )
+
+
+# ============================================================
+# SECTION 06 - Offline Database Migrations
+# ============================================================
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode.
 
-    This configures the context with just a URL
-    and not an Engine, though an Engine is acceptable
-    here as well.  By skipping the Engine creation
-    we don't even need a DBAPI to be available.
+    validate_database_target()
 
-    Calls to context.execute() here emit the given string to the
-    script output.
-
-    """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=engine.url,
         target_metadata=target_metadata,
         literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
+        dialect_opts={
+            "paramstyle": "named",
+        },
     )
 
     with context.begin_transaction():
         context.run_migrations()
 
 
+# ============================================================
+# SECTION 07 - Online Database Migrations
+# ============================================================
+
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
 
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
+    validate_database_target()
 
-    """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
+    expected_database, expected_user = (
+        expected_database_target()
     )
 
-    with connectable.connect() as connection:
+    with engine.connect() as connection:
+
+        database_name, database_user = (
+            connection.execute(
+                text(
+                    "SELECT current_database(), current_user"
+                )
+            ).one()
+        )
+
+        connection.rollback()
+
+        if database_name != expected_database:
+            raise RuntimeError(
+                "Migration blocked: incorrect connected database."
+            )
+
+        if database_user != expected_user:
+            raise RuntimeError(
+                "Migration blocked: incorrect connected user."
+            )
+
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
         )
 
         with context.begin_transaction():
             context.run_migrations()
 
 
+# ============================================================
+# SECTION 08 - Migration Execution
+# ============================================================
+
 if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
-

@@ -158,65 +158,81 @@ function AdoptionKpiCard({
   return (
     <article
       className="
-        min-w-0 rounded-xl
-        border border-slate-200
-        bg-white p-4
+        group relative
+        flex min-h-[78px] min-w-0
+        items-center gap-3
+        rounded-lg border border-slate-200
+        bg-white px-3 py-2.5
         shadow-sm
-        transition-shadow
+        transition-all duration-200
+        hover:border-blue-200
         hover:shadow-md
       "
     >
+
+      {/* Compact Left Icon */}
+
       <div
         className="
-          flex items-start
-          justify-between gap-3
+          flex h-9 w-9
+          shrink-0 items-center
+          justify-center rounded-lg
+          transition-transform duration-200
+          group-hover:scale-105
+          [&>svg]:h-[18px]
+          [&>svg]:w-[18px]
         "
+        style={{
+          backgroundColor: iconBackground,
+          color: iconColor,
+        }}
+        aria-hidden="true"
       >
-        <div className="min-w-0">
-          <p
-            className="
-              text-xs font-medium
-              text-slate-500
-            "
-          >
-            {title}
-          </p>
-
-          <p
-            className="
-              mt-2 text-2xl
-              font-bold tracking-tight
-              text-slate-900
-              tabular-nums
-            "
-          >
-            {value}
-          </p>
-        </div>
-
-        <div
-          className="
-            flex h-10 w-10
-            shrink-0 items-center
-            justify-center rounded-lg
-          "
-          style={{
-            backgroundColor: iconBackground,
-            color: iconColor,
-          }}
-        >
-          {icon}
-        </div>
+        {icon}
       </div>
 
-      <p
-        className="
-          mt-3 text-[11px]
-          leading-relaxed text-slate-500
-        "
-      >
-        {description}
-      </p>
+      {/* KPI Content */}
+
+      <div className="min-w-0 flex-1">
+
+        {/* Dynamic Metric Value */}
+
+        <p
+          className="
+            break-words text-xl
+            font-bold leading-6
+            tracking-tight text-slate-900
+            tabular-nums
+          "
+        >
+          {value}
+        </p>
+
+        {/* Metric Title */}
+
+        <h3
+          className="
+            text-xs font-semibold
+            leading-4 text-slate-800
+          "
+        >
+          {title}
+        </h3>
+
+        {/* Metric Description */}
+
+        <p
+          className="
+            mt-0.5 text-[11px]
+            leading-[14px]
+            text-slate-500
+          "
+        >
+          {description}
+        </p>
+
+      </div>
+
     </article>
   );
 }
@@ -912,7 +928,7 @@ export default function AdoptionEngagement({
         aria-label="Adoption and engagement KPIs"
         className="
           grid grid-cols-1
-          gap-4
+          gap-3
           @min-[450px]:grid-cols-2
           @min-[750px]:grid-cols-3
           @min-[1400px]:grid-cols-6

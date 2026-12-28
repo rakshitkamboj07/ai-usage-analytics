@@ -12,15 +12,44 @@ from app.core.security import (
     require_analytics_admin,
 )
 
-from app.api.v1.dashboard import router as dashboard_router
-from app.api.v1.graph import router as graph_router
+from app.api.v1.dashboard import (
+    router as dashboard_router,
+)
+
+from app.api.v1.graph import (
+    router as graph_router,
+)
+
 from app.api.v1.recommendations import (
     router as recommendations_router,
 )
-from app.api.v1.usage import router as usage_router
-from app.api.v1.cost import router as cost_router
+
+from app.api.v1.usage import (
+    router as usage_router,
+)
+
+from app.api.v1.cost import (
+    router as cost_router,
+)
+
 from app.api.v1.report_exports import (
     router as report_exports_router,
+)
+
+from app.api.v1.cost_centres import (
+    build_cost_centres_router,
+)
+
+from app.api.v1.admin import (
+    router as admin_router,
+)
+
+from app.api.v1.copilot_studio import (
+    build_copilot_studio_router,
+)
+
+from app.api.v1.studio_members import (
+    studio_members,
 )
 
 
@@ -132,25 +161,125 @@ router.include_router(
 
 
 # ============================================================
-# SECTION 10 - API Health Endpoint
+# SECTION 10 - Cost Centres Authorization
+#
+# Requires administrator authorization, approved live
+# analytics release and department license controls.
 # ============================================================
 
-@router.get("/health", tags=["health"])
+def require_cost_centres_admin_access(
+    _admin=Depends(require_analytics_admin),
+    _release=Depends(require_privacy_release_approval),
+) -> None:
+
+    if not (
+
+        settings.PRIVACY_DEPARTMENT_LICENSE_POLICY_APPROVED
+        is True
+
+        and settings.PRIVACY_DEPARTMENT_LICENSE_PERSISTENCE_APPROVED
+        is True
+
+        and settings.PRIVACY_DEPARTMENT_LICENSE_RELEASE_APPROVED
+        is True
+
+    ):
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cost Centres analytics are unavailable.",
+            headers={
+                "Cache-Control": "no-store",
+            },
+        )
+
+
+# ============================================================
+# SECTION 11 - Cost Centres and Employee Directory Router
+# ============================================================
+
+router.include_router(
+    build_cost_centres_router(
+        require_cost_centres_admin_access,
+        preview=False,
+    ),
+)
+
+
+# ============================================================
+# SECTION 12 - Administration Router
+#
+# Administrator authorization is enforced directly
+# by the Administration router.
+# ============================================================
+
+router.include_router(
+    admin_router,
+)
+
+
+# ============================================================
+# SECTION 13 - Copilot Studio License Analytics
+#
+# Administrator authorization and approved live
+# analytics release are required.
+# ============================================================
+
+router.include_router(
+    build_copilot_studio_router(
+        require_analytics_admin,
+    ),
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+)
+
+
+# ============================================================
+# SECTION 14 - Copilot Studio Licensed Employee Directory
+#
+# Employee-level information requires administrator
+# authorization and approved analytics release.
+# ============================================================
+
+router.add_api_route(
+    "/copilot-studio/members",
+    studio_members,
+    methods=["GET"],
+    dependencies=admin_analytics_access,
+    tags=["Copilot Studio"],
+)
+
+
+# ============================================================
+# SECTION 15 - API Health Endpoint
+# ============================================================
+
+@router.get(
+    "/health",
+    tags=["health"],
+)
 async def versioned_health() -> dict[str, str]:
 
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+    }
 
 
 # ============================================================
-# SECURITY NOTES
+# SECURITY AND IMPLEMENTATION NOTES
 # ============================================================
 #
-# - Existing router permissions preserved.
+# - Dashboard and usage analytics require reader access.
+# - Microsoft Graph authorization remains independent.
+# - Cost analytics require administrator authorization.
 # - Report exports require administrator authorization.
-# - Analytics privacy release approval remains mandatory.
-# - Report-specific enablement and retention controls
-#   are enforced inside the Report Exports router.
-# - Export ownership is derived from authenticated claims.
-# - No authentication or privacy bypasses introduced.
+# - Department license privacy controls remain enforced.
+# - Cost Centres router is registered only once.
+# - Copilot Studio analytics require administrator access.
+# - Copilot Studio employee information is protected.
+# - Export ownership remains controlled by the backend.
+# - Local preview authorization remains independent.
+# - No database schema modifications are performed here.
 #
 # ============================================================

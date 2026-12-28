@@ -423,14 +423,44 @@ export function useSeatOptimizationHistory(
 
 
 export function useLicenseHistory(
-  options: AnalyticsQueryOptions = {},
-  days: number = 90,
+  daysOrOptions: number | AnalyticsQueryOptions = {},
+  optionsOrDays: AnalyticsQueryOptions | number = {},
 ) {
-  return useQuery({
+  const days =
+    typeof daysOrOptions === "number"
+      ? daysOrOptions
+      : typeof optionsOrDays === "number"
+        ? optionsOrDays
+        : 90;
 
+  const options: AnalyticsQueryOptions =
+    typeof daysOrOptions === "number"
+      ? typeof optionsOrDays === "number"
+        ? {}
+        : optionsOrDays
+      : daysOrOptions;
+
+  const validDays =
+    Number.isInteger(days) &&
+    days >= 1 &&
+    days <= 90 &&
+    !(
+      typeof daysOrOptions === "number" &&
+      typeof optionsOrDays === "number"
+    );
+
+  const enabled =
+    validDays && isQueryEnabled(options);
+
+  const cacheScope = enabled
+    ? resolveCacheScope(options)
+    : "disabled";
+
+  return useQuery({
     queryKey: [
       "analytics",
-      resolveCacheScope(options),
+      cacheScope,
+      "dashboard",
       "license-history",
       "teams_premium",
       days,
@@ -438,20 +468,28 @@ export function useLicenseHistory(
 
     queryFn: ({ signal }) =>
       analyticsApi.getLicenseHistory(
-        { signal },
         days,
+        { signal },
       ),
 
-    enabled:
-      Number.isInteger(days) &&
-      days >= 1 &&
-      days <= 90 &&
-      isQueryEnabled(options),
+    enabled,
 
-    // Automatic refresh for standard aggregate analytics.
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+
+    gcTime: 0,
+
+    retry: false,
+
+    retryOnMount: false,
+
+    placeholderData: undefined,
+
+    initialData: undefined,
+
+    refetchOnMount: "always",
 
     refetchInterval: (query) =>
+      enabled &&
       isQueryEnabled(options) &&
       query.state.status !== "error"
         ? 5 * 60 * 1000
@@ -460,10 +498,12 @@ export function useLicenseHistory(
     refetchIntervalInBackground: false,
 
     refetchOnWindowFocus: (query) =>
+      enabled &&
       isQueryEnabled(options) &&
       query.state.status !== "error",
 
     refetchOnReconnect: (query) =>
+      enabled &&
       isQueryEnabled(options) &&
       query.state.status !== "error",
   });
@@ -945,4 +985,15 @@ export function useRecommendations(
 
    Backend authorization and privacy
    enforcement remain authoritative.
+   ========================================= */
+
+
+/* =========================================
+   Historical License Inventory Hook
+
+   Organization-level Teams Premium
+   license allocation snapshots.
+
+   Authentication and session-specific
+   cache isolation remain enforced.
    ========================================= */

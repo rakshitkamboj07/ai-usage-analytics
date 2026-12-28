@@ -265,21 +265,56 @@ async function getSeatOptimizationHistory(
   );
 }
 
+/* =========================================
+   Historical License Inventory
+
+   Supports both existing calling conventions.
+   Valid reporting range is 1 to 90 days.
+   ========================================= */
+
 async function getLicenseHistory(
-  options: AnalyticsRequestOptions = {},
-  days: number = 90,
+  daysOrOptions: number | AnalyticsRequestOptions = {},
+  optionsOrDays: AnalyticsRequestOptions | number = {},
 ): Promise<ApiResponse<LicenseHistoryReport>> {
+
+  const days =
+    typeof daysOrOptions === "number"
+      ? daysOrOptions
+      : typeof optionsOrDays === "number"
+        ? optionsOrDays
+        : 90;
+
+  const options =
+    typeof daysOrOptions === "number"
+      ? typeof optionsOrDays === "number"
+        ? {}
+        : optionsOrDays
+      : daysOrOptions;
+
+  if (
+    typeof daysOrOptions === "number" &&
+    typeof optionsOrDays === "number"
+  ) {
+    throw invalidQueryError();
+  }
+
+  if (
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > 90
+  ) {
+    throw invalidQueryError();
+  }
+
   return requestAnalytics(
     "/dashboard/license-history",
     {
       signal: options.signal,
-
-      params: {
-        days,
-      },
+      params: { days },
     },
   );
 }
+
 
 /* =========================================
    Protected Department Usage

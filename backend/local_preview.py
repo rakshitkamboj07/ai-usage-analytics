@@ -2,6 +2,28 @@ from __future__ import annotations
 
 import os
 import secrets
+
+from datetime import (
+    datetime as _datetime,
+    timezone as _timezone,
+    timedelta as _delta,
+)
+
+from threading import Lock as _Lock
+
+from argon2.exceptions import VerifyMismatchError
+
+from sqlalchemy import (
+    select as _select,
+    update as _update,
+)
+
+from starlette.concurrency import run_in_threadpool
+
+from admin_credentials import (
+    admin_credentials as _admins,
+    PASSWORD_HASHER as _hasher,
+)
 import time
 
 from contextlib import asynccontextmanager
@@ -539,15 +561,10 @@ def require_preview_access(
 
         or credentials.scheme.lower() != "bearer"
 
-        or not secrets.compare_digest(
-
-            credentials.credentials.encode(
-                "utf-8"
-            ),
-
-            session.token.encode(
-                "utf-8"
-            ),
+        or not _valid_preview_bearer(
+            request,
+            session,
+            credentials.credentials,
         )
     ):
 
@@ -569,6 +586,346 @@ def require_preview_access(
 # ============================================================
 # SECTION 11 - Restricted Department Adoption Authorization
 # ============================================================
+
+
+
+# ============================================================
+# LOCAL ADMINISTRATOR AUTHENTICATION
+# ============================================================
+
+# This implementation is for a single-process local preview.
+# A new administrator login supersedes the previous grant.
+
+_grant_lock = _Lock()
+
+_grant = None
+
+
+# ============================================================
+# Administrator Access Validation
+# ============================================================
+
+def _valid_preview_bearer(
+    request,
+    session,
+    supplied,
+):
+
+    route = request.scope["route"].path
+
+    protected = (
+
+        route.startswith(
+            (
+                "/api/v1/admin/",
+                "/api/v1/report-exports/",
+            )
+        )
+
+        or route.startswith(
+            "/api/v1/cost-centres/departments/"
+        )
+
+        or route == "/api/v1/copilot-studio/members"
+        or route == "/api/v1/preview-admin/logout"
+    )
+
+    if not protected:
+
+        return secrets.compare_digest(
+            supplied.encode(),
+            session.token.encode(),
+        )
+
+    with _grant_lock:
+
+        grant = _grant
+
+        valid = (
+
+            grant is not None
+
+            and grant[0] is session
+
+            and time.monotonic() < grant[2]
+
+            and secrets.compare_digest(
+                supplied.encode(),
+                grant[1].encode(),
+            )
+        )
+
+    if (
+        not valid
+        or not admin_overview_preview_approved()
+    ):
+
+        raise HTTPException(
+            status_code=403,
+            detail="Administrator verification required.",
+        )
+
+    return True
+
+
+# ============================================================
+# Administrator Password Verification
+# ============================================================
+
+def _authenticate_admin(
+    password,
+    session,
+    db,
+):
+
+    global _grant
+
+    try:
+
+        row = db.execute(
+
+            _select(_admins)
+
+            .where(
+                _admins.c.username == "admin"
+            )
+
+            .with_for_update()
+
+        ).mappings().one_or_none()
+
+        now = _datetime.now(_timezone.utc)
+
+        if not row or not row["is_active"]:
+
+            raise HTTPException(
+                403,
+                "Admin sign-in failed.",
+            )
+
+        locked = row["locked_until"]
+
+        if locked and locked > now:
+
+            raise HTTPException(
+                429,
+                "Try again after the lockout.",
+            )
+
+        update = _update(_admins).where(
+            _admins.c.id == row["id"]
+        )
+
+        try:
+
+            _hasher.verify(
+                row["password_hash"],
+                password,
+            )
+
+        except VerifyMismatchError:
+
+            count = (
+                0 if locked
+                else row["failed_attempts"]
+            ) + 1
+
+            db.execute(
+
+                update.values(
+
+                    failed_attempts=count,
+
+                    locked_until=(
+                        now + _delta(minutes=15)
+                        if count >= 5
+                        else None
+                    ),
+                )
+            )
+
+            db.commit()
+
+            raise HTTPException(
+                429 if count >= 5 else 403,
+                "Admin sign-in failed.",
+            ) from None
+
+        db.execute(
+
+            update.values(
+
+                failed_attempts=0,
+
+                locked_until=None,
+
+                last_login_at=now,
+            )
+        )
+
+        db.commit()
+
+        with _grant_lock:
+
+            deadline = min(
+                session.expires_at,
+                time.monotonic() + 900,
+            )
+
+            seconds = int(
+                deadline - time.monotonic()
+            )
+
+            if seconds < 1:
+
+                raise HTTPException(
+                    401,
+                    "Preview expired.",
+                )
+
+            token = secrets.token_urlsafe(48)
+
+            _grant = (
+                session,
+                token,
+                deadline,
+            )
+
+        return {
+            "token": token,
+            "expires_in": seconds,
+        }
+
+    except HTTPException:
+
+        raise
+
+    except Exception:
+
+        db.rollback()
+
+        raise HTTPException(
+            503,
+            "Admin verification unavailable.",
+        ) from None
+
+
+# ============================================================
+# Administrator Login Endpoint
+# ============================================================
+
+@app.post(
+    "/api/v1/preview-admin/login",
+    dependencies=[
+        Depends(require_preview_access)
+    ],
+)
+async def preview_admin_login(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+
+    if not admin_overview_preview_approved():
+
+        raise HTTPException(
+            403,
+            "Admin preview disabled.",
+        )
+
+    if (
+        request.headers.get(
+            "content-type",
+            "",
+        ).split(";")[0]
+        != "application/json"
+    ):
+
+        raise HTTPException(
+            415,
+            "JSON required.",
+        )
+
+    import json
+
+    raw = bytearray()
+
+    async for chunk in request.stream():
+
+        if len(raw) + len(chunk) > 2048:
+
+            raise HTTPException(
+                413,
+                "Request too large.",
+            )
+
+        raw.extend(chunk)
+
+    try:
+
+        password = json.loads(raw)["password"]
+
+        if (
+            not isinstance(password, str)
+            or not 1 <= len(password) <= 128
+        ):
+
+            raise ValueError()
+
+        password.encode("utf-8")
+
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ):
+
+        raise HTTPException(
+            400,
+            "Invalid input.",
+        ) from None
+
+    return await run_in_threadpool(
+        _authenticate_admin,
+        password,
+        request.app.state.preview_session,
+        db,
+    )
+
+
+# ============================================================
+# Administrator Logout Endpoint
+# ============================================================
+
+@app.post(
+    "/api/v1/preview-admin/logout",
+    dependencies=[
+        Depends(require_preview_access)
+    ],
+)
+def preview_admin_logout(
+    request: Request,
+):
+
+    global _grant
+
+    with _grant_lock:
+
+        if _grant and secrets.compare_digest(
+
+            request.headers[
+                "authorization"
+            ].split()[-1].encode(),
+
+            _grant[1].encode(),
+        ):
+
+            _grant = None
+
+    return {
+        "active": False,
+    }
+
 
 def require_department_adoption_preview_access(
 
@@ -1147,7 +1504,308 @@ def local_download(
     })
 
 
-# SECTION 23 - Local Execution Only
+# SECTION 23 - Preview routers
+# ============================================================
+
+
+from app.api.v1.copilot_studio import build_copilot_studio_router
+from app.api.v1.studio_members import studio_members
+
+# ============================================================
+# Recommendations Dashboard - Local Preview
+#
+# Uses the existing recommendation service and response model.
+# Requires an authorized local preview session.
+# Report export recommendation permissions remain unchanged.
+# ============================================================
+
+from app.api.v1.recommendations import (
+    get_recommendations as get_preview_recommendations,
+)
+
+from app.schemas.recommendation import (
+    RecommendationReport as PreviewRecommendationReport,
+)
+
+
+app.add_api_route(
+    "/api/v1/recommendations",
+    endpoint=get_preview_recommendations,
+    methods=["GET"],
+    response_model=PreviewRecommendationReport,
+    dependencies=[
+        Depends(require_preview_access),
+    ],
+    tags=["recommendations"],
+    name="preview_recommendations",
+)
+
+
+
+# ============================================================
+# Cost Centres Dashboard - Local Preview
+#
+# Requires a valid local preview session and existing
+# department license release approvals.
+#
+# Employee-level access is independently checked by
+# the imported Cost Centres API router.
+# ============================================================
+
+from app.api.v1.cost_centres import (
+    build_cost_centres_router,
+)
+
+
+def require_cost_centres_preview_access(
+    _: None = Depends(require_preview_access),
+) -> None:
+
+    if not department_detail_preview_approved():
+
+        raise HTTPException(
+            status_code=403,
+            detail="Cost Centres preview is unavailable.",
+            headers={
+                "Cache-Control": "no-store",
+            },
+        )
+
+
+app.include_router(
+    build_cost_centres_router(
+        require_cost_centres_preview_access,
+        preview=True,
+    ),
+    prefix="/api/v1",
+)
+
+
+
+def require_studio_preview_access(
+    _: None = Depends(require_preview_access),
+) -> None:
+    if not department_detail_preview_approved():
+        raise HTTPException(
+            status_code=403,
+            detail="Studio preview disabled."
+        )
+
+
+app.include_router(
+    build_copilot_studio_router(require_studio_preview_access),
+    prefix="/api/v1",
+)
+
+
+
+app.add_api_route(
+    "/api/v1/copilot-studio/members",
+    endpoint=studio_members,
+    methods=["GET"],
+    dependencies=[Depends(require_studio_preview_access)],
+    tags=["Copilot Studio"],
+    name="preview_studio_members",
+)
+
+
+# ============================================================
+# Administration Overview - Local Development Preview
+#
+# Read-only operational monitoring.
+#
+# Requires:
+# - Development environment
+# - Valid local preview session
+# - Live analytics release approval
+# - Explicit administration overview preview approval
+#
+# This preview does not grant production administrator
+# privileges or enable administrative write operations.
+# ============================================================
+
+from sqlalchemy.exc import (
+    SQLAlchemyError as AdminPreviewDatabaseError,
+)
+
+from app.schemas.admin import (
+    AdminOverview,
+)
+
+from app.services.admin import (
+    get_admin_overview,
+)
+
+
+# ============================================================
+# Administration Overview Preview Configuration
+# ============================================================
+
+def admin_overview_preview_approved() -> bool:
+
+    return (
+
+        settings.ENVIRONMENT == "development"
+
+        and os.environ.get(
+            "LOCAL_PREVIEW_ADMIN_OVERVIEW_APPROVED"
+        ) == "true"
+
+        and settings.PRIVACY_LIVE_DATA_RELEASE_APPROVED
+        is True
+
+    )
+
+
+# ============================================================
+# Administration Overview Preview Authorization
+# ============================================================
+
+def require_admin_overview_preview_access(
+
+    _: None = Depends(
+        require_preview_access
+    ),
+
+) -> None:
+
+    if not admin_overview_preview_approved():
+
+        raise HTTPException(
+
+            status_code=403,
+
+            detail=(
+                "Administration overview preview "
+                "is unavailable."
+            ),
+
+            headers={
+
+                "Cache-Control": "no-store",
+
+                "Pragma": "no-cache",
+
+            },
+
+        )
+
+
+# ============================================================
+# Administration Overview Preview Endpoint
+#
+# GET /api/v1/admin/overview
+# ============================================================
+
+@app.get(
+
+    "/api/v1/admin/overview",
+
+    response_model=AdminOverview,
+
+    dependencies=[
+
+        Depends(
+            require_admin_overview_preview_access
+        ),
+
+    ],
+
+    tags=[
+        "Administration Preview",
+    ],
+
+    summary=(
+        "Retrieve the authorized administration "
+        "overview development preview"
+    ),
+
+)
+def preview_admin_overview(
+
+    response: Response,
+
+    db: Session = Depends(get_db),
+
+) -> AdminOverview:
+
+    """
+    Retrieve validated operational monitoring information.
+
+    No synchronization operations are initiated.
+
+    No Microsoft Graph requests are performed.
+
+    Existing analytics release approvals remain mandatory.
+    """
+
+    response.headers[
+        "Cache-Control"
+    ] = "no-store"
+
+    response.headers[
+        "Pragma"
+    ] = "no-cache"
+
+    try:
+
+        return get_admin_overview(
+            db
+        )
+
+    except PermissionError:
+
+        raise HTTPException(
+
+            status_code=503,
+
+            detail=(
+                "Administration analytics "
+                "are unavailable."
+            ),
+
+            headers={
+
+                "Cache-Control": "no-store",
+
+                "Pragma": "no-cache",
+
+            },
+
+        ) from None
+
+    except (
+
+        AdminPreviewDatabaseError,
+
+        ValueError,
+
+        RuntimeError,
+
+    ):
+
+        raise HTTPException(
+
+            status_code=503,
+
+            detail=(
+                "Administration overview is "
+                "temporarily unavailable."
+            ),
+
+            headers={
+
+                "Cache-Control": "no-store",
+
+                "Pragma": "no-cache",
+
+            },
+
+        ) from None
+
+
+# ============================================================
+# End of Administration Overview Preview
 # ============================================================
 
 if __name__ == "__main__":

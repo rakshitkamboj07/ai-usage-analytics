@@ -1,246 +1,664 @@
+/* ============================================================
+   AI Usage Pulse
+   Local Preview Session Management
+
+   Centralized preview configuration, endpoint permissions,
+   session lifecycle and request authorization.
+   ============================================================ */
+
+
+/* ============================================================
+   SECTION 01 - Preview API Configuration
+   ============================================================ */
+
 const PREVIEW_API_URL =
   "http://127.0.0.1:8001/api/v1";
 
-/* =========================================
-   Standard Preview Endpoints
-   ========================================= */
+const SESSION_DURATION_MS =
+  30 * 60 * 1000;
 
-const ALLOWED_ENDPOINTS = new Set([
+
+/* ============================================================
+   SECTION 02 - Standard Preview Endpoints
+   ============================================================ */
+
+const ALLOWED_ENDPOINTS = new Set<string>([
+
+  "/copilot-studio/overview",
   "/dashboard/overview",
+
   "/dashboard/trends",
+
   "/dashboard/departments",
+
   "/dashboard/department-licenses",
+
   "/dashboard/license-history",
+
   "/dashboard/data-sources",
+
   "/dashboard/seat-optimization/history",
+
+  "/recommendations",
+
 ]);
 
-/* =========================================
-   Restricted Preview Endpoints
-   ========================================= */
 
-const DEPARTMENT_ADOPTION_ENDPOINT =
-  "/dashboard/department-adoption/detail";
+/* ============================================================
+   SECTION 03 - Restricted Copilot Studio Members
+   ============================================================ */
+
+const STUDIO_MEMBERS = "/copilot-studio/members";
+
+
+/* ============================================================
+   SECTION 04 - Cost Centres Endpoints
+   ============================================================ */
+
+const COST_CENTRES_OVERVIEW_ENDPOINT =
+  "/cost-centres/overview";
+
+const COST_CENTRE_EMPLOYEE_ENDPOINT =
+  /^\/cost-centres\/departments\/([1-9]\d{0,15})\/employees$/;
+
+
+/* ============================================================
+   SECTION 05 - Report Export Endpoints
+   ============================================================ */
 
 const REPORT_PREVIEW_ENDPOINT =
   "/report-exports/preview";
 
-const SESSION_DURATION_MS = 30 * 60 * 1000;
+const REPORT_GENERATE_ENDPOINT =
+  "/report-exports/generate";
 
-/* =========================================
-   Preview Session
-   ========================================= */
-
-interface PreviewSession {
-  readonly token: string;
-  readonly cacheScope: string;
-  readonly expiresAt: number;
-}
-
-let session: PreviewSession | null = null;
-
-/* =========================================
-   Local Preview Configuration
-   ========================================= */
-
-export function isPreviewEnabled(): boolean {
-  return (
-    import.meta.env.DEV &&
-
-    import.meta.env.VITE_LOCAL_PREVIEW_ENABLED === "true" &&
-
-    (
-      window.location.origin === "http://localhost:5173" ||
-
-      window.location.origin === "http://127.0.0.1:5173"
-    )
-  );
-}
-
-/* =========================================
-   Restricted Adoption Preview
-   ========================================= */
-
-export function isDepartmentAdoptionPreviewEnabled(): boolean {
-  return (
-    isPreviewEnabled() &&
-
-    import.meta.env
-      .VITE_LOCAL_PREVIEW_DEPARTMENT_ADOPTION_ENABLED === "true"
-  );
-}
-
-/* =========================================
-   Restricted Report Preview
-
-   Frontend configuration only.
-   Backend approval remains mandatory.
-   ========================================= */
-
-export function isReportPreviewEnabled(): boolean {
-  return (
-    isPreviewEnabled() &&
-
-    import.meta.env
-      .VITE_LOCAL_PREVIEW_REPORT_EXPORTS_ENABLED === "true"
-  );
-}
-
-/* =========================================
-   Preview Endpoint Validation
-   ========================================= */
-
-export function isReportGenerationEnabled(): boolean {
-
-  return (
-
-    isReportPreviewEnabled() &&
-
-    import.meta.env
-      .VITE_LOCAL_REPORT_GENERATION_ENABLED === "true"
-
-  );
-
-}
-
-
-/* =========================================
-   Report Export Endpoint Validation
-   ========================================= */
+const REPORT_HISTORY_ENDPOINT =
+  "/report-exports/history";
 
 const REPORT_ITEM =
   /^\/report-exports\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:\/download)?$/;
 
 
-function isPreviewEndpointAllowed(
+/* ============================================================
+   SECTION 06 - Preview Session Model
+   ============================================================ */
+
+interface PreviewSession {
+
+  readonly token: string;
+
+  readonly cacheScope: string;
+
+  readonly expiresAt: number;
+
+}
+
+
+let session: PreviewSession | null = null;
+
+let expirationTimer:
+  ReturnType<typeof setTimeout> | null = null;
+
+
+/* ============================================================
+   SECTION 07 - Session Change Listeners
+
+   Supports React useSyncExternalStore.
+
+   Subscribers are notified whenever a preview session
+   starts, ends or expires.
+   ============================================================ */
+
+const sessionListeners =
+  new Set<() => void>();
+
+
+function notifySessionListeners(): void {
+
+  for (const listener of [...sessionListeners]) {
+
+    listener();
+
+  }
+}
+
+
+/* ============================================================
+   SECTION 08 - Subscribe to Preview Session Changes
+   ============================================================ */
+
+export function subscribePreviewSession(
+  listener: () => void,
+): () => void {
+
+  sessionListeners.add(listener);
+
+  return () => {
+
+    sessionListeners.delete(listener);
+
+  };
+}
+
+
+/* ============================================================
+   SECTION 09 - Local Preview Configuration
+
+   Preview is restricted to development mode and
+   explicitly supported local frontend origins.
+   ============================================================ */
+
+export function isPreviewEnabled(): boolean {
+
+  return (
+
+    import.meta.env.DEV &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_ENABLED === "true" &&
+
+    typeof window !== "undefined" &&
+
+    (
+
+      window.location.origin ===
+        "http://localhost:5173" ||
+
+      window.location.origin ===
+        "http://127.0.0.1:5173"
+
+    )
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 10 - Department Adoption Preview
+   ============================================================ */
+
+export function isDepartmentAdoptionPreviewEnabled():
+  boolean {
+
+  return (
+
+    isPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_DEPARTMENT_ADOPTION_ENABLED ===
+        "true"
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 11 - Cost Centres Overview Preview
+
+   Backend authorization and privacy approval remain
+   mandatory for all Cost Centres requests.
+   ============================================================ */
+
+export function isCostCentresPreviewEnabled():
+  boolean {
+
+  return (
+
+    isPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_COST_CENTRES_ENABLED ===
+        "true"
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 12 - Cost Centre Employee Directory Preview
+
+   Employee-level requests require a separate
+   explicit frontend configuration.
+   ============================================================ */
+
+export function isCostCentreEmployeePreviewEnabled():
+  boolean {
+
+  return (
+
+    isCostCentresPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_COST_CENTRE_EMPLOYEES_ENABLED ===
+        "true"
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 13 - Report Preview Configuration
+   ============================================================ */
+
+export function isReportPreviewEnabled(): boolean {
+
+  return (
+
+    isPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_REPORT_EXPORTS_ENABLED ===
+        "true"
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 14 - Report Generation Configuration
+
+   Controls frontend access to report generation,
+   history, status and downloads.
+   ============================================================ */
+
+export function isReportGenerationEnabled():
+  boolean {
+
+  return (
+    isReportPreviewEnabled() &&
+
+    import.meta.env
+      .VITE_LOCAL_REPORT_GENERATION_ENABLED ===
+        "true"
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 15 - Cost Centre Employee Endpoint Validation
+
+   Accepts positive, safe integer department identifiers.
+   ============================================================ */
+
+function isCostCentreEmployeeEndpoint(
+  endpoint: string,
+): boolean {
+
+  const match =
+    COST_CENTRE_EMPLOYEE_ENDPOINT.exec(
+      endpoint,
+    );
+
+  if (
+    !match ||
+    match[0] !== endpoint
+  ) {
+
+    return false;
+
+  }
+
+  const departmentId = Number(match[1]);
+
+  return (
+
+    Number.isSafeInteger(departmentId) &&
+
+    departmentId > 0
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 16 - Report Export Endpoint Validation
+   ============================================================ */
+
+function isReportExportEndpoint(
   endpoint: string,
 ): boolean {
 
   if (
-    endpoint === DEPARTMENT_ADOPTION_ENDPOINT
+
+    endpoint === REPORT_GENERATE_ENDPOINT ||
+
+    endpoint === REPORT_HISTORY_ENDPOINT
+
   ) {
-    return isDepartmentAdoptionPreviewEnabled();
+
+    return true;
+
   }
+
+  const match = REPORT_ITEM.exec(endpoint);
+
+  return (
+
+    match !== null &&
+
+    match[0] === endpoint
+
+  );
+}
+
+
+/* ============================================================
+   SECTION 17 - Central Preview Endpoint Permissions
+   ============================================================ */
+
+/* ============================================================
+   Administration Overview Preview
+
+   Read-only operational monitoring for local development.
+
+   The frontend flag permits the request.
+   Backend preview authorization remains mandatory.
+
+   No production administrator privileges are granted.
+   ============================================================ */
+
+const ADMIN_OVERVIEW_ENDPOINT =
+  "/admin/overview";
+
+
+export function isAdminOverviewPreviewEnabled(): boolean {
+  return (
+    isPreviewEnabled() &&
+    import.meta.env
+      .VITE_LOCAL_PREVIEW_ADMIN_OVERVIEW_ENABLED ===
+      "true"
+  );
+}
+
+
+function isPreviewEndpointAllowed(
+  endpoint: string,
+): boolean {
+  /* ----------------------------------------------------------
+     Administration Overview
+
+     Only the explicitly approved operational overview
+     endpoint is available through local preview.
+     ---------------------------------------------------------- */
+
+  if (
+    endpoint === STUDIO_MEMBERS ||
+    endpoint === ADMIN_OVERVIEW_ENDPOINT
+  ) {
+    return isAdminOverviewPreviewEnabled();
+  }
+
+
+
+  /* ----------------------------------------------------------
+     Department Adoption
+     ---------------------------------------------------------- */
+
+  if (
+    endpoint ===
+    "/dashboard/department-adoption/detail"
+  ) {
+
+    return isDepartmentAdoptionPreviewEnabled();
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Cost Centres Overview
+     ---------------------------------------------------------- */
+
+  if (
+    endpoint === COST_CENTRES_OVERVIEW_ENDPOINT
+  ) {
+
+    return isCostCentresPreviewEnabled();
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Cost Centres Employee Directory
+     ---------------------------------------------------------- */
+
+  if (
+    isCostCentreEmployeeEndpoint(endpoint)
+  ) {
+
+    return isCostCentreEmployeePreviewEnabled();
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Report Preview
+     ---------------------------------------------------------- */
 
   if (
     endpoint === REPORT_PREVIEW_ENDPOINT
   ) {
+
     return isReportPreviewEnabled();
+
   }
+
+
+  /* ----------------------------------------------------------
+     Report Generation, History, Status and Downloads
+     ---------------------------------------------------------- */
 
   if (
-    endpoint === "/report-exports/generate" ||
-
-    endpoint === "/report-exports/history" ||
-
-    REPORT_ITEM.test(endpoint)
+    isReportExportEndpoint(endpoint)
   ) {
-
     return isReportGenerationEnabled();
-
   }
+
+
+  /* ----------------------------------------------------------
+     Standard Dashboard and Recommendations Endpoints
+     ---------------------------------------------------------- */
 
   return ALLOWED_ENDPOINTS.has(endpoint);
 }
 
-/* =========================================
-   Start Preview Session
-   ========================================= */
+
+/* ============================================================
+   SECTION 18 - Clear Existing Expiration Timer
+   ============================================================ */
+
+function clearExpirationTimer(): void {
+
+  if (expirationTimer !== null) {
+
+    clearTimeout(expirationTimer);
+
+    expirationTimer = null;
+
+  }
+}
+
+
+/* ============================================================
+   SECTION 19 - Start Preview Session
+
+   Creates an isolated cache scope and schedules
+   automatic session expiration.
+   ============================================================ */
 
 export function startPreviewSession(
   suppliedToken: string,
 ): string {
 
   if (!isPreviewEnabled()) {
+
     throw new Error(
       "Local preview is disabled.",
     );
+
   }
 
   const token = suppliedToken.trim();
 
-  if (!/^[A-Za-z0-9_-]{64}$/.test(token)) {
+  if (
+    !/^[A-Za-z0-9_-]{64}$/.test(token)
+  ) {
+
     throw new Error(
       "Invalid preview session token.",
     );
+
   }
 
   const cacheScope =
-    `preview-${crypto.randomUUID()}`;
+    "preview-" + crypto.randomUUID();
 
+  clearExpirationTimer();
+
+  revokePreviewAdmin();
   session = {
-    token,
 
+    token,
     cacheScope,
 
     expiresAt:
       Date.now() + SESSION_DURATION_MS,
+
   };
+
+
+  /* ----------------------------------------------------------
+     Schedule Automatic Session Expiration
+     ---------------------------------------------------------- */
+
+  expirationTimer = setTimeout(() => {
+
+    if (
+      session?.cacheScope === cacheScope
+    ) {
+
+      clearPreviewSession();
+
+    }
+
+  }, SESSION_DURATION_MS);
+
+
+  /* ----------------------------------------------------------
+     Notify Session Subscribers
+     ---------------------------------------------------------- */
+
+  notifySessionListeners();
 
   return cacheScope;
 }
 
-/* =========================================
-   Clear Preview Session
-   ========================================= */
+
+/* ============================================================
+   SECTION 20 - Clear Preview Session
+
+   Removes the in-memory token, cancels the expiration
+   timer and notifies active session subscribers.
+   ============================================================ */
 
 export function clearPreviewSession(): void {
+
+  clearExpirationTimer();
+
+  const hadSession = session !== null;
+
+  revokePreviewAdmin();
   session = null;
+
+  if (hadSession) {
+
+    notifySessionListeners();
+
+  }
 }
 
-/* =========================================
-   Validate Active Preview Session
-   ========================================= */
+
+/* ============================================================
+   SECTION 21 - Validate Active Preview Session
+
+   Read-only validation supports React render checks
+   and useSyncExternalStore snapshots.
+   ============================================================ */
 
 export function hasActivePreviewSession(
   cacheScope: string,
 ): boolean {
 
   if (!isPreviewEnabled()) {
+
     return false;
+
   }
 
   if (session === null) {
+
     return false;
+
   }
 
-  if (Date.now() >= session.expiresAt) {
-
-    clearPreviewSession();
+  if (
+    Date.now() >= session.expiresAt
+  ) {
 
     return false;
+
   }
 
   return (
+
     cacheScope === session.cacheScope
+
   );
 }
 
-/* =========================================
-   Preview Request Authorization
-   ========================================= */
+
+/* ============================================================
+   SECTION 22 - Preview Request Authorization
+
+   Authorization is restricted to the configured
+   local backend and explicitly permitted endpoints.
+   ============================================================ */
 
 export function getPreviewAuthorization(
   baseUrl: string,
+
   endpoint: string,
+
 ): string {
 
+  /* ----------------------------------------------------------
+     Validate Local Preview Environment and Endpoint
+     ---------------------------------------------------------- */
+
   if (
+
     !isPreviewEnabled() ||
-
     baseUrl !== PREVIEW_API_URL ||
-
     !isPreviewEndpointAllowed(endpoint)
+
   ) {
+
     throw new Error(
       "Preview request is not permitted.",
     );
+
   }
 
-  if (
-    session === null ||
 
+  /* ----------------------------------------------------------
+     Validate Current Session and Expiration
+     ---------------------------------------------------------- */
+
+  if (
+
+    session === null ||
     Date.now() >= session.expiresAt
+
   ) {
 
     clearPreviewSession();
@@ -248,29 +666,320 @@ export function getPreviewAuthorization(
     throw new Error(
       "Preview session is missing or expired.",
     );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Return In-Memory Authorization
+     ---------------------------------------------------------- */
+
+  if (
+
+    endpoint === STUDIO_MEMBERS ||
+    endpoint === ADMIN_OVERVIEW_ENDPOINT ||
+
+    endpoint.startsWith("/report-exports/") ||
+
+    isCostCentreEmployeeEndpoint(endpoint)
+
+  ) {
+
+    if (
+      !grant ||
+      !hasAdminGrant(session.cacheScope)
+    ) {
+
+      throw new Error(
+        "Administrator verification required.",
+      );
+    }
+
+    return `Bearer ${grant.token}`;
   }
 
   return `Bearer ${session.token}`;
+
 }
 
-/* =========================================
-   Security and Privacy Notes
+
+/* ============================================================
+   IMPLEMENTATION NOTES
 
    - Development mode only.
-   - Localhost origins only.
+   - Explicit localhost frontend origins.
    - Fixed loopback backend URL.
-   - Explicit endpoint allowlist.
-   - Restricted adoption approval preserved.
-   - Restricted report preview flag.
-   - Report preview endpoint explicitly allowed.
-   - Report generation remains blocked.
-   - Report history remains blocked.
-   - Report downloads remain blocked.
+   - Explicit API endpoint allowlist.
+   - Restricted department adoption access.
+   - Separate Cost Centres overview configuration.
+   - Separate employee directory configuration.
+   - Positive safe integer department identifiers.
+   - Restricted report preview configuration.
+   - Restricted report generation configuration.
+   - Report history and download endpoint validation.
+   - Recommendations dashboard support.
    - Session-specific cache scope.
    - Thirty-minute session expiration.
-   - Tokens remain in memory.
+   - Automatic expiration timer.
+   - React session change subscriptions.
+   - In-memory preview tokens.
+   - No persistent token storage.
    - No production administrator impersonation.
-   - No persistent browser storage.
-   - Backend privacy approval remains mandatory.
+   - Backend authorization remains authoritative.
 
-   ========================================= */
+   ============================================================ */
+
+/* ============================================================
+   Administrator Preview Session Management
+   ============================================================ */
+
+let grant: {
+  token: string;
+  scope: string;
+  expires: number;
+} | null = null;
+
+let adminTimer:
+  ReturnType<typeof setTimeout> | undefined;
+
+
+/* ============================================================
+   Validate Administrator Session
+   ============================================================ */
+
+export function hasAdminGrant(
+  scope: string | null,
+): boolean {
+
+  return (
+
+    scope !== null &&
+
+    grant !== null &&
+
+    grant.scope === scope &&
+
+    Date.now() < grant.expires &&
+
+    hasActivePreviewSession(scope)
+  );
+}
+
+
+/* ============================================================
+   Revoke Backend Administrator Token
+   ============================================================ */
+
+async function discardToken(
+  token: string,
+): Promise<boolean> {
+
+  try {
+
+    const result = await fetch(
+
+      PREVIEW_API_URL + "/preview-admin/logout",
+
+      {
+        method: "POST",
+
+        headers: {
+          Authorization: "Bearer " + token,
+        },
+
+        redirect: "error",
+
+        credentials: "omit",
+
+        cache: "no-store",
+
+        keepalive: true,
+      },
+    );
+
+    return (
+      result.ok ||
+      result.status === 401 ||
+      result.status === 403
+    );
+
+  } catch {
+
+    return false;
+  }
+}
+
+
+/* ============================================================
+   Clear Administrator Access
+   ============================================================ */
+
+export function revokePreviewAdmin(): void {
+
+  const previous = grant;
+
+  grant = null;
+
+  clearTimeout(adminTimer);
+
+  if (previous) {
+
+    void discardToken(previous.token).then(
+      (ok) => {
+
+        if (!ok) {
+
+          console.warn(
+            "Admin sign-out could not be confirmed. Restart the preview backend.",
+          );
+        }
+      },
+    );
+  }
+}
+
+
+/* ============================================================
+   Administrator Login
+   ============================================================ */
+
+export async function loginPreviewAdmin(
+  scope: string,
+  password: string,
+  signal: AbortSignal,
+  onExpiry: () => void,
+): Promise<void> {
+
+  if (
+
+    !session ||
+
+    !hasActivePreviewSession(scope) ||
+
+    !isAdminOverviewPreviewEnabled()
+
+  ) {
+
+    throw new Error(
+      "Admin Preview is unavailable.",
+    );
+  }
+
+  const started = Date.now();
+
+  const response = await fetch(
+
+    PREVIEW_API_URL + "/preview-admin/login",
+
+    {
+      method: "POST",
+
+      signal,
+
+      credentials: "omit",
+
+      redirect: "error",
+
+      cache: "no-store",
+
+      headers: {
+
+        Authorization:
+          "Bearer " + session.token,
+
+        "Content-Type":
+          "application/json",
+      },
+
+      body: JSON.stringify({
+        password,
+      }),
+    },
+  );
+
+  if (response.status === 429) {
+
+    throw new Error(
+      "Account locked. Try again in 15 minutes.",
+    );
+  }
+
+  if (response.status === 401) {
+
+    throw new Error(
+      "Preview expired. Start a new session.",
+    );
+  }
+
+  if (response.status === 403) {
+
+    throw new Error(
+      "Sign-in denied. Check the password and admin approval.",
+    );
+  }
+
+  if (!response.ok) {
+
+    throw new Error(
+      "Admin verification unavailable.",
+    );
+  }
+
+  const data = await response.json();
+
+  if (
+
+    typeof data.token !== "string" ||
+
+    !/^[A-Za-z0-9_-]{64}$/.test(data.token) ||
+
+    !Number.isInteger(data.expires_in) ||
+
+    data.expires_in < 1 ||
+
+    data.expires_in > 900
+
+  ) {
+
+    throw new Error(
+      "Invalid admin session.",
+    );
+  }
+
+  const expires =
+    started + data.expires_in * 1000;
+
+  if (
+
+    signal.aborted ||
+
+    !hasActivePreviewSession(scope) ||
+
+    expires <= Date.now()
+
+  ) {
+
+    void discardToken(data.token);
+
+    throw new Error(
+      "Preview session expired.",
+    );
+  }
+
+  clearTimeout(adminTimer);
+
+  grant = {
+    scope,
+    token: data.token,
+    expires,
+  };
+
+  adminTimer = setTimeout(() => {
+
+    revokePreviewAdmin();
+
+    onExpiry();
+
+  }, expires - Date.now());
+}
+

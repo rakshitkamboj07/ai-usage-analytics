@@ -619,7 +619,25 @@ export function isValidLicenseInventoryRecord(
   }
 
   return (
-    Math.abs(reportedUtilization - utilization) <= 0.011
+    // Preserve existing two-decimal validation.
+    Math.abs(
+      reportedUtilization - utilization,
+    ) <= 0.011 ||
+
+    // The dashboard API returns percentages rounded
+    // to one decimal place. Compare against the
+    // original unrounded seat allocation ratio.
+    (
+      reportedUtilization ===
+        Number(reportedUtilization.toFixed(1)) &&
+
+      enabled > 0 &&
+
+      Math.abs(
+        reportedUtilization -
+        (assigned / enabled) * 100,
+      ) <= 0.050000001
+    )
   );
 }
 
