@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   AlertCircle,
@@ -12,6 +12,7 @@ import {
   History,
   Loader2,
   RefreshCw,
+  Trash2,
   Search,
   XCircle,
 } from "lucide-react";
@@ -61,6 +62,8 @@ interface ExportHistoryProps {
   ) => void;
 
   onRefresh: () => void;
+  onClearHistory: () => Promise<boolean>;
+  isClearingHistory: boolean;
 }
 
 /* ============================================================
@@ -339,7 +342,11 @@ export default function ExportHistory({
   onRegenerate,
   onPageChange,
   onRefresh,
+  onClearHistory,
+  isClearingHistory,
 }: ExportHistoryProps) {
+  const clearDialog = useRef<HTMLDialogElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
 
   /* ----------------------------------------------------------
      SECTION 10 - Local Presentation State
@@ -709,6 +716,64 @@ export default function ExportHistory({
             />
           </button>
 
+          <button
+            type="button"
+            disabled={isBusy || isClearingHistory || totalRecords === 0}
+            onClick={() => {
+              clearDialog.current?.showModal();
+              cancelButton.current?.focus();
+            }}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border
+                       border-red-200 bg-white px-3 text-xs font-semibold text-red-700
+                       enabled:hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500
+                       disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isClearingHistory ? (
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Trash2 size={15} aria-hidden="true" />
+            )}
+            {isClearingHistory ? "Clearing…" : "Clear History"}
+          </button>
+
+          <dialog
+            ref={clearDialog}
+            aria-labelledby="clear-exports-title"
+            aria-describedby="clear-exports-description"
+            className="m-auto w-full max-w-sm rounded-xl bg-white p-6 shadow-xl backdrop:bg-slate-950/50"
+          >
+            <h3 id="clear-exports-title" className="text-lg font-semibold text-slate-900">
+              Clear export history?
+            </h3>
+            <p id="clear-exports-description" className="mt-2 text-sm leading-6 text-slate-600">
+              This removes your reports from Recent exports across all pages,
+              including reports hidden by filters. Downloaded files stay on your device.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                ref={cancelButton}
+                type="button"
+                onClick={() => clearDialog.current?.close()}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isBusy || isClearingHistory || totalRecords === 0}
+                onClick={async () => {
+                  clearDialog.current?.close();
+                  if (await onClearHistory()) {
+                    setSearch("");
+                    setStatusFilter("all");
+                  }
+                }}
+                className="rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+              >
+                Clear History
+              </button>
+            </div>
+          </dialog>
         </div>
       </div>
 
@@ -928,7 +993,7 @@ export default function ExportHistory({
                           {filtersActive
                             ? "No matching exports"
                             : totalRecords === 0
-                              ? "No reports exported yet"
+                              ? "No recent exports"
                               : "No exports on this page"}
                         </p>
 

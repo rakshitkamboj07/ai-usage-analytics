@@ -851,7 +851,33 @@ export function saveReportDownload(
    SECTION 18 - Public Report Exports API
    ============================================================ */
 
+export async function clearExportHistory(
+  options: ReportExportApiOptions = {},
+): Promise<number> {
+  const response = await apiClient.post(
+    `${ENDPOINTS.history}/clear`,
+    {},
+    buildRequestOptions(options),
+  );
+  const data = response.data;
+  if (
+    response.metadata.status !== 200 ||
+    !data || typeof data !== "object" ||
+    !("cleared_count" in data) ||
+    typeof data.cleared_count !== "number" ||
+    !Number.isSafeInteger(data.cleared_count) ||
+    data.cleared_count < 0
+  ) {
+    throw invalidResponseError(
+      response.metadata.requestId,
+      response.metadata.status,
+    );
+  }
+  return data.cleared_count;
+}
+
 export const reportExportsApi = Object.freeze({
+  clearExportHistory,
 
   previewReport,
 

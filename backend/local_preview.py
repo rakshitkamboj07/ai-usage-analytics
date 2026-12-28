@@ -615,6 +615,11 @@ def _valid_preview_bearer(
 
     protected = (
 
+        # Validate the actual incoming employee endpoint.
+        request.scope["path"].startswith("/api/v1/cost-centres/departments/")
+
+        or
+
         route.startswith(
             (
                 "/api/v1/admin/",
@@ -769,7 +774,7 @@ def _authenticate_admin(
 
             deadline = min(
                 session.expires_at,
-                time.monotonic() + 900,
+                time.monotonic() + SESSION_DURATION_SECONDS,
             )
 
             seconds = int(
@@ -1438,6 +1443,79 @@ def local_generate(
     except Exception:
         db.rollback()
         raise HTTPException(503, "Could not complete the export.") from None
+
+
+# ============================================================
+# SECTION 22A - Clear Local Report Export History
+# ============================================================
+
+
+@app.post(
+    "/api/v1/report-exports/history/clear",
+    response_model=dict[str, int],
+    status_code=200,
+    summary="Clear local report export history",
+)
+def local_clear_history(
+
+    request: Request,
+
+    ctx: LocalExports = Depends(export_context),
+
+    db: Session = Depends(get_db),
+
+):
+
+    """
+    Clear report history for the current authorized
+    local preview owner.
+
+    Existing report records and storage retention
+    policies remain unchanged.
+    """
+
+    try:
+
+        # Ownership comes from the trusted preview context.
+
+        count = history.clear_report_export_history(
+            db,
+            owner_scope=ctx.owner,
+        )
+
+        # Revalidate the session before committing.
+
+        check_exports(request, ctx)
+
+        db.commit()
+
+    except HTTPException:
+
+        db.rollback()
+
+        raise
+
+    except PermissionError:
+
+        db.rollback()
+
+        raise HTTPException(
+            403,
+            "Report access denied.",
+        ) from None
+
+    except Exception:
+
+        db.rollback()
+
+        raise HTTPException(
+            503,
+            "Could not clear report history.",
+        ) from None
+
+    return {
+        "cleared_count": count,
+    }
 
 
 @app.get("/api/v1/report-exports/history", response_model=ReportExportHistory)

@@ -659,6 +659,9 @@ def get_report_export_history(
 
     filters = [
         ReportExport.owner_scope == owner_scope,
+
+        # Exclude reports cleared from history.
+        ReportExport.history_cleared_at.is_(None),
     ]
 
     # --------------------------------------------------------
@@ -799,6 +802,66 @@ def get_report_export_history(
         page_size=page_size,
         total_records=total_records,
         records=records,
+    )
+
+
+# ============================================================
+# SECTION 12A - Clear Report Export History
+# ============================================================
+
+
+def clear_report_export_history(
+    db: Session,
+    *,
+    owner_scope: str,
+) -> int:
+
+    """
+    Hide existing report exports for the authenticated owner.
+
+    Report records and storage metadata remain available
+    to existing authorized lifecycle and retention services.
+
+    Newly generated exports remain visible.
+
+    The caller manages transaction commits and rollbacks.
+    """
+
+    # Validate the backend-derived owner scope.
+
+    owner_scope = _validate_owner_scope(
+        owner_scope
+    )
+
+    # Use the database timestamp.
+
+    now = _database_time(db)
+
+    # Update only visible exports belonging to this owner.
+
+    statement = (
+        update(ReportExport)
+        .where(
+            ReportExport.owner_scope == owner_scope,
+
+            ReportExport.history_cleared_at.is_(None),
+        )
+        .values(
+            history_cleared_at=now,
+        )
+        .execution_options(
+            synchronize_session="fetch"
+        )
+    )
+
+    result = db.execute(
+        statement
+    )
+
+    db.flush()
+
+    return int(
+        result.rowcount
     )
 
 

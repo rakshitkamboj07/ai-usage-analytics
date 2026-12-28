@@ -49,6 +49,7 @@ interface UseReportExportsOptions {
 type Operation =
   | "preview"
   | "generate"
+  | "clear-history"
   | "download";
 
 const DEFAULT_HISTORY_FILTERS:
@@ -735,6 +736,41 @@ export function useReportExports({
      SECTION 21 - Refresh Export History
      ---------------------------------------------------------- */
 
+  const clearHistory = useCallback(async (): Promise<boolean> => {
+    const controller = beginOperation("clear-history");
+    if (!controller) return false;
+
+    try {
+      const count = await reportExportsApi.clearExportHistory({
+        signal: controller.signal,
+      });
+      if (!isCurrentOperation(controller)) return false;
+
+      const next = { ...DEFAULT_HISTORY_FILTERS };
+      historyFiltersRef.current = next;
+      setHistoryFilters(next);
+      setHistory(null);
+      setLatestExport(null);
+      setSuccessMessage(
+        count === 0 ? "History was already empty." :
+        count === 1 ? "Removed 1 report from Recent exports." :
+        `Removed ${count} reports from Recent exports.`,
+      );
+      await loadHistory(next);
+      return isCurrentOperation(controller);
+    } catch {
+      if (isCurrentOperation(controller)) {
+        setOperationError(
+          "Could not confirm that history was cleared. Check Recent exports before trying again.",
+        );
+        await loadHistory(historyFiltersRef.current, true);
+      }
+      return false;
+    } finally {
+      finishOperation(controller);
+    }
+  }, [beginOperation, finishOperation, isCurrentOperation, loadHistory]);
+
   const refreshHistory = useCallback(
     async (): Promise<void> => {
 
@@ -1163,6 +1199,8 @@ export function useReportExports({
 
     isHistoryRefreshing,
 
+    clearHistory,
+    isClearingHistory: operation === "clear-history",
     refreshHistory,
 
     updateHistoryFilters,

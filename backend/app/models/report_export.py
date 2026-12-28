@@ -379,6 +379,13 @@ class ReportExport(Base):
         server_default=func.now(),
     )
 
+    # History visibility is independent of report retention.
+
+    history_cleared_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

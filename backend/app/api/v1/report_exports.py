@@ -42,6 +42,7 @@ from app.services.report_export_manager import (
 from app.services.report_export_history import (
     get_report_export,
     get_report_export_history,
+    clear_report_export_history,
     ReportExportNotFoundError,
 )
 
@@ -489,6 +490,70 @@ def report_export_history(
             detail="Invalid export history parameters.",
             headers=_NO_STORE_HEADERS,
         ) from None
+
+
+# ============================================================
+# SECTION 10A - Clear Report Export History
+# ============================================================
+
+
+@router.post(
+    "/history/clear",
+    response_model=dict[str, int],
+    status_code=status.HTTP_200_OK,
+    summary="Clear report export history",
+)
+def clear_export_history(
+
+    response: Response,
+
+    claims: dict[str, Any] = Depends(
+        require_report_export_access
+    ),
+
+    db: Session = Depends(get_db),
+
+) -> dict[str, int]:
+
+    """
+    Clear visible report history for the authenticated owner.
+
+    Existing export records, storage metadata and retention
+    requirements remain unchanged.
+
+    Ownership is derived exclusively from authenticated claims.
+    """
+
+    # Prevent caching of the operation response.
+
+    response.headers.update(
+        _NO_STORE_HEADERS
+    )
+
+    # Resolve the authenticated report owner.
+
+    owner_scope = _get_owner_scope(
+        claims
+    )
+
+    try:
+
+        cleared_count = clear_report_export_history(
+            db,
+            owner_scope=owner_scope,
+        )
+
+        db.commit()
+
+    except Exception:
+
+        db.rollback()
+
+        raise _internal_error() from None
+
+    return {
+        "cleared_count": cleared_count,
+    }
 
 
 # ============================================================

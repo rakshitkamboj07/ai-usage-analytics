@@ -716,7 +716,7 @@ export default function Header({
               "
             >
               Administrator access expires
-              automatically after up to 15 minutes.
+              automatically after up to 30 minutes.
             </p>
 
             <div

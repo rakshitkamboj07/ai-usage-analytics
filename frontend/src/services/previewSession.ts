@@ -323,7 +323,8 @@ function isReportExportEndpoint(
 
     endpoint === REPORT_GENERATE_ENDPOINT ||
 
-    endpoint === REPORT_HISTORY_ENDPOINT
+    endpoint === REPORT_HISTORY_ENDPOINT ||
+    endpoint === "/report-exports/history/clear"
 
   ) {
 
@@ -937,7 +938,7 @@ export async function loginPreviewAdmin(
 
     data.expires_in < 1 ||
 
-    data.expires_in > 900
+    data.expires_in > 1800
 
   ) {
 

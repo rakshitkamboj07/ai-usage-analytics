@@ -414,6 +414,8 @@ export default function ReportExports({
         onPageChange={
           reports.changeHistoryPage
         }
+        onClearHistory={reports.clearHistory}
+        isClearingHistory={reports.isClearingHistory}
         onRefresh={() => {
 
           if (reports.canAccessHistory) {
