@@ -14,6 +14,10 @@ Read-only implementation.
 from collections import Counter, defaultdict
 from datetime import date
 
+from app.services.employee_directory_cache import (
+    EmployeeDirectoryCache,
+)
+
 from app.schemas.cost_centres import (
     CostCentresOverview,
     DepartmentEmployees,
@@ -169,6 +173,8 @@ def get_department_employees(
     client,
     department_id: int,
     *,
+    cache: EmployeeDirectoryCache | None = None,
+    employee_id: str | None = None,
     allowed_department_ids: frozenset[int],
     period: Period = "D90",
 ):
@@ -220,23 +226,32 @@ def get_department_employees(
     # SECTION 04 - Microsoft Graph Directory
     # ========================================================
 
-    users = client._get_collection(
-        "/users",
-        params={
-            "$select": (
-                "id,displayName,userPrincipalName,"
-                "department,assignedLicenses,"
-                "accountEnabled,userType"
-            ),
-            "$top": "999",
-        },
-    )
+    if cache is not None:
+        users = cache.users(client)
+    else:
+        users = client._get_collection(
+            "/users",
+            params={
+                "$select": (
+                    "id,displayName,userPrincipalName,"
+                    "department,assignedLicenses,"
+                    "accountEnabled,userType"
+                ),
+                "$top": "999",
+            },
+        )
 
-    skus = client.get_subscribed_skus()
+    if cache is not None:
+        skus = cache.skus(client)
+    else:
+        skus = client.get_subscribed_skus()
 
-    report = client.get_copilot_usage_report(
-        period
-    )
+    if cache is not None:
+        report = cache.report(client, period)
+    else:
+        report = client.get_copilot_usage_report(
+            period
+        )
 
     # ========================================================
     # SECTION 05 - Employee Identity Matching
@@ -329,6 +344,16 @@ def get_department_employees(
 
     for user in users:
 
+
+        # Restrict profile requests to the selected employee.
+        # Existing department and account checks still apply.
+
+        if (
+            employee_id is not None
+            and user.get("id") != employee_id
+        ):
+            continue
+
         if _key(
             user.get("department")
         ) != name:
@@ -382,6 +407,20 @@ def get_department_employees(
             }
 
         employee = EmployeeUsage(
+            employee_id=(
+                user["id"].strip()
+                if (
+                    isinstance(user.get("id"), str)
+                    and user["id"].strip()
+                    and len(user["id"].strip()) <= 128
+                    and not any(
+                        character.isspace()
+                        for character in user["id"].strip()
+                    )
+                )
+                else None
+            ),
+
 
             display_name=(
                 user.get("displayName") or ""
@@ -455,3 +494,256 @@ def get_department_employees(
             "stays unavailable.",
         ],
     )
+# ============================================================
+# SECTION 09 - Global Employee Search
+# ============================================================
+
+def search_cost_centre_employees(
+    db,
+    client,
+    query: str,
+    *,
+    cache: EmployeeDirectoryCache | None = None,
+    allowed_department_ids: frozenset[int],
+    period: Period = "D90",
+    limit: int = 20,
+) -> list[dict[str, str | int]]:
+    """
+    Search enabled employees across authorized departments.
+
+    Employee access must be authorized by the API layer
+    before invoking this service.
+
+    Search results contain only the information required
+    to identify an employee and their department.
+    """
+
+    # ========================================================
+    # 01 - Search Input Validation
+    # ========================================================
+
+    if not isinstance(query, str):
+        raise ValueError("Invalid search query.")
+
+    if len(query) > 100:
+        raise ValueError("Search query is too long.")
+
+    search_term = _key(query)
+
+    if len(search_term) < 2:
+        return []
+
+    if period not in ("D7", "D28", "D90"):
+        raise ValueError("Unsupported reporting period.")
+
+    if (
+        type(limit) is not int
+        or limit < 1
+        or limit > 20
+    ):
+        raise ValueError("Invalid search result limit.")
+
+    # ========================================================
+    # 02 - Department Authorization
+    # ========================================================
+
+    if not allowed_department_ids:
+        return []
+
+    overview = get_cost_centres(
+        db,
+        period=period,
+        detailed=True,
+    )
+
+    department_counts = Counter(
+        _key(department.department)
+        for department in overview.departments
+    )
+
+    authorized_departments = {}
+
+    for department in overview.departments:
+
+        department_id = department.department_id
+
+        if department_id not in allowed_department_ids:
+            continue
+
+        department_key = _key(
+            department.department
+        )
+
+        if not department_key:
+            continue
+
+        # Exclude ambiguous department names.
+
+        if department_counts[department_key] != 1:
+            continue
+
+        authorized_departments[department_key] = {
+            "department_id": department_id,
+            "department_name": department.department,
+        }
+
+    if not authorized_departments:
+        return []
+
+    # ========================================================
+    # 03 - Microsoft Graph Directory
+    # ========================================================
+
+    if cache is not None:
+        users = cache.users(client)
+    else:
+        users = client._get_collection(
+            "/users",
+            params={
+                "$select": (
+                    "id,displayName,department,"
+                    "accountEnabled,userType"
+                ),
+                "$top": "999",
+            },
+        )
+
+    # ========================================================
+    # 04 - Employee Matching
+    # ========================================================
+
+    results = []
+
+    seen_employee_ids = set()
+
+    search_words = search_term.split()
+
+    for user in users:
+
+        if not isinstance(user, dict):
+            continue
+
+        # Enabled accounts only.
+
+        if user.get("accountEnabled") is not True:
+            continue
+
+        # Organization members only.
+
+        if _key(user.get("userType")) != "member":
+            continue
+
+        # Validate employee identity.
+
+        employee_id = user.get("id")
+
+        if not isinstance(employee_id, str):
+            continue
+
+        employee_id = employee_id.strip()
+
+        if not employee_id:
+            continue
+
+        if employee_id in seen_employee_ids:
+            continue
+
+        # Validate department authorization.
+
+        department_key = _key(
+            user.get("department")
+        )
+
+        department = authorized_departments.get(
+            department_key
+        )
+
+        if department is None:
+            continue
+
+        # Validate employee display name.
+
+        display_name = user.get("displayName")
+
+        if not isinstance(display_name, str):
+            continue
+
+        display_name = " ".join(
+            display_name.split()
+        )
+
+        if (
+            not display_name
+            or len(display_name) > 255
+        ):
+            continue
+
+        normalized_name = _key(display_name)
+
+        # Support partial names and multiple search words.
+
+        if not all(
+            word in normalized_name
+            for word in search_words
+        ):
+            continue
+
+        seen_employee_ids.add(employee_id)
+
+        # ====================================================
+        # 05 - Search Relevance
+        # ====================================================
+
+        if normalized_name == search_term:
+
+            relevance = 0
+
+        elif normalized_name.startswith(search_term):
+
+            relevance = 1
+
+        elif any(
+            word.startswith(search_term)
+            for word in normalized_name.split()
+        ):
+
+            relevance = 2
+
+        else:
+
+            relevance = 3
+
+        results.append(
+            (
+                relevance,
+                normalized_name,
+                department_key,
+                {
+                    "employee_id": employee_id,
+                    "display_name": display_name,
+                    "department_id": (
+                        department["department_id"]
+                    ),
+                    "department_name": (
+                        department["department_name"]
+                    ),
+                },
+            )
+        )
+
+    # ========================================================
+    # 06 - Sort and Limit Results
+    # ========================================================
+
+    results.sort(
+        key=lambda item: (
+            item[0],
+            item[1],
+            item[2],
+        )
+    )
+
+    return [
+        item[3]
+        for item in results[:limit]
+    ]

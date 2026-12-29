@@ -1,3 +1,4 @@
+import { useLocation as useSearchLocation } from "react-router-dom";
 import {
   useEffect,
   useMemo,
@@ -770,6 +771,24 @@ function CostCentresContent({
     );
 
   const overview = overviewQuery.data;
+
+  // Resolve the search result against the current authorized overview.
+  const searchLocation = useSearchLocation();
+  const handledSearch = useRef<string | null>(null);
+  useEffect(() => {
+    const id: unknown = searchLocation.state?.searchDepartmentId;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 ||
+        !access.canViewOverview || !overview ||
+        handledSearch.current === searchLocation.key ||
+        !overview.departments.some(item => item.id === id)) return;
+    handledSearch.current = searchLocation.key;
+    setSelectedEmployee(null);
+    setSelectedDepartmentId(access.canViewEmployees ? id : null);
+    setFocusedDepartmentId(access.canViewEmployees ? null : id);
+    if (!access.canViewEmployees) {
+      window.requestAnimationFrame(() => explorerRef.current?.scrollIntoView({block: "start"}));
+    }
+  }, [searchLocation, overview, access.canViewOverview, access.canViewEmployees]);
 
   /* =======================================
      Selected Department Resolution

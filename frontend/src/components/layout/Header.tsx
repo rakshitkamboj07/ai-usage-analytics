@@ -1,3 +1,5 @@
+import { GH_ROUTE } from "../../pages/admin/AdminIntegration";
+import GlobalSearch from "./GlobalSearch";
 import {
   useEffect,
   useRef,
@@ -130,7 +132,16 @@ export default function Header({
   );
 
   const pageTitle =
-    currentPage?.label ?? "Dashboard";
+    location.pathname === "/github-copilot/app-surface-usage"
+      ? "App & Surface Usage"
+      : location.pathname === "/github-copilot/users-activity"
+      ? "Users & Activity"
+      : location.pathname ===
+      "/github-copilot/adoption-engagement"
+      ? "Adoption & Engagement"
+      : location.pathname === GH_ROUTE
+        ? "GitHub Copilot"
+        : (currentPage?.label ?? "Dashboard");
 
   /* ==========================================================
      SECTION 04 - Preview Mode Switching
@@ -346,10 +357,14 @@ export default function Header({
     <header
       className="
         sticky top-0 z-30
-        flex h-12 w-full shrink-0
-        items-center justify-between gap-3
-        border-b border-[#E2E8F0]
-        bg-white px-4 sm:px-5
+        flex h-14 w-full shrink-0
+        items-center gap-2
+        border-b border-slate-200
+        bg-white px-3
+        sm:gap-4 sm:px-5
+        xl:grid
+        xl:grid-cols-[minmax(0,1fr)_minmax(260px,32%)_minmax(0,1fr)]
+        xl:gap-5 xl:px-6
       "
     >
 
@@ -363,35 +378,43 @@ export default function Header({
           disabled={!onMenuToggle}
           aria-label="Toggle navigation"
           className="
-            flex h-7 w-7 shrink-0
+            flex h-8 w-8 shrink-0
             items-center justify-center
-            rounded-md text-slate-600
+            rounded-lg text-slate-600
+            transition-colors
             hover:bg-slate-100
-            disabled:opacity-50 lg:hidden
+            disabled:opacity-50
+            lg:hidden
           "
         >
-          <Menu size={17} />
+          <Menu size={18} />
         </button>
 
         <span
           className="
-            hidden shrink-0 text-sm font-bold
-            italic tracking-wide text-[#0F172A]
-            sm:inline
+            hidden shrink-0
+            text-sm font-bold italic
+            tracking-wide text-[#0F172A]
+            md:inline
           "
         >
           INFOCEPTS
         </span>
 
         <div
-          className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block"
+          className="
+            hidden h-4 w-px shrink-0
+            bg-slate-200 md:block
+          "
           aria-hidden="true"
         />
 
         <h1
+          title={pageTitle}
           className="
-            truncate text-[13px]
-            font-medium text-[#334155]
+            min-w-0 truncate
+            text-[13px] font-medium
+            text-slate-600
           "
         >
           {pageTitle}
@@ -399,9 +422,30 @@ export default function Header({
 
       </div>
 
+      {/* Global Search */}
+
+      <div
+        className="
+          flex shrink-0 items-center
+          justify-center
+          xl:min-w-0 xl:w-full
+        "
+      >
+        <HeaderPreviewContext.Consumer>
+          {(scope) => (
+            <GlobalSearch scope={scope} />
+          )}
+        </HeaderPreviewContext.Consumer>
+      </div>
+
       {/* Right Navigation */}
 
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+      <div className="
+        flex shrink-0 items-center
+        justify-end gap-2
+        sm:gap-3
+        xl:justify-self-end
+      ">
 
         {/* Preview Mode Selector */}
 

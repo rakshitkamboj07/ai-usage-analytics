@@ -1,3 +1,8 @@
+import {
+  GH_ROUTE,
+  useGitHubScope,
+} from "../../pages/admin/AdminIntegration";
+
 import { Bot as StudioBot } from "lucide-react";
 import { isPreviewEnabled } from "../../services/previewSession";
 import {
@@ -735,6 +740,8 @@ export default function Sidebar({
 }: SidebarProps) {
   const location = useLocation();
 
+  const githubScope = useGitHubScope();
+
   const navigationId = useId();
 
   const preview = isPreviewEnabled();
@@ -753,8 +760,22 @@ export default function Sidebar({
       location.search,
     );
 
+  const githubAdoptionRoute =
+    "/github-copilot/adoption-engagement";
+
+  const githubUsersRoute =
+    "/github-copilot/users-activity";
+
+  const githubSurfacesRoute =
+    "/github-copilot/app-surface-usage";
+
   const activePlatformId =
-    activePage?.platformId ?? null;
+    location.pathname === GH_ROUTE ||
+    location.pathname === githubAdoptionRoute ||
+    location.pathname === githubUsersRoute ||
+    location.pathname === githubSurfacesRoute
+      ? "github-copilot"
+      : activePage?.platformId ?? null;
 
   const [
     expandedPlatform,
@@ -1097,8 +1118,15 @@ export default function Sidebar({
                 )}
               </NavLink>
 
-              {AI_PLATFORMS.map(
-                (platform) => {
+              {AI_PLATFORMS.map((platform) => {
+
+                  if (
+                    platform.id === "github-copilot" &&
+                    !githubScope
+                  ) {
+                    return null;
+                  }
+
                   const expanded =
                     !collapsed &&
                     expandedPlatform ===
@@ -1224,7 +1252,88 @@ export default function Sidebar({
                           "
                         >
                           {platform.children.map(
-                            (item) => (
+                            (item) =>
+                              platform.id === "github-copilot" &&
+                              (
+                                item.sectionId === "overview" ||
+                                item.sectionId === "adoption-engagement" ||
+                  item.sectionId === "users-departments" ||
+                  item.sectionId === "application-surface-usage"
+                              ) ? (
+                                <NavLink
+                                  key={item.id}
+                                  to={
+                                    item.sectionId === "overview"
+                    ? GH_ROUTE
+                    : item.sectionId === "users-departments"
+                      ? githubUsersRoute
+                      : item.sectionId === "application-surface-usage"
+                        ? githubSurfacesRoute
+                        : githubAdoptionRoute
+                                  }
+                                  end
+                                  title={item.label}
+                                  aria-label={
+                                    `GitHub Copilot ${item.label}`
+                                  }
+                                  className={({ isActive }) =>
+                                    `
+                                      group relative flex
+                                      min-h-9 w-full
+                                      items-center gap-2.5
+                                      rounded-md
+                                      px-2 py-2
+                                      text-left
+                                      transition-colors
+                                      duration-200
+                                      focus-visible:outline-2
+                                      focus-visible:outline-blue-400
+                                      ${
+                                        isActive
+                                          ? "bg-[#123d43] text-white"
+                                          : "bg-[#141e2b] text-[#cbd5e1] hover:bg-[#203348] hover:text-white"
+                                      }
+                                    `
+                                  }
+                                >
+                                  {location.pathname === (
+                                    item.sectionId === "overview"
+                    ? GH_ROUTE
+                    : item.sectionId === "users-departments"
+                      ? githubUsersRoute
+                      : item.sectionId === "application-surface-usage"
+                        ? githubSurfacesRoute
+                        : githubAdoptionRoute
+                                  ) && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="
+                                        absolute -left-[13px]
+                                        top-1 bottom-1
+                                        w-[2px] rounded-full
+                                        bg-[#2dd4bf]
+                                      "
+                                    />
+                                  )}
+
+                                  <NavigationIcon
+                                    icon={item.icon}
+                                    background={item.iconBackground}
+                                    color={item.iconColor}
+                                    small
+                                  />
+
+                                  <span
+                                    className="
+                                      min-w-0 flex-1
+                                      text-[11px] font-medium
+                                      leading-[17px]
+                                    "
+                                  >
+                                    {item.label}
+                                  </span>
+                                </NavLink>
+                              ) : (
                               <PlatformSubmenuItem
                                 key={item.id}
                                 item={item}

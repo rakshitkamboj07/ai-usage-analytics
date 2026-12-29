@@ -165,6 +165,17 @@ class CostCentresOverview(CostCentreModel):
 
 class EmployeeUsage(CostCentreModel):
 
+    # Stable Microsoft Graph employee identity.
+
+    employee_id: str | None = Field(
+        default=None,
+        strict=True,
+        min_length=1,
+        max_length=128,
+        pattern=r"^\S+$",
+    )
+
+
     display_name: Name | None = None
 
     copilot_paid: bool | None = Field(
@@ -234,5 +245,76 @@ class DepartmentEmployees(CostCentreModel):
                 raise ValueError(
                     "Employee activity requires a report date"
                 )
+
+        return self
+    # ============================================================
+# SECTION 07 - Global Employee Search Result
+# ============================================================
+
+class EmployeeSearchResult(CostCentreModel):
+    """
+    Individual authorized employee search result.
+    """
+
+    employee_id: Annotated[
+        str,
+        Field(
+            strict=True,
+            min_length=1,
+            max_length=128,
+            pattern=r"^\S+$",
+        ),
+    ]
+
+    display_name: Name
+
+    department_id: PositiveId
+
+    department_name: Name
+
+
+# ============================================================
+# SECTION 08 - Global Employee Search Response
+# ============================================================
+
+class EmployeeSearchResponse(CostCentreModel):
+    """
+    Authorized global employee search response.
+
+    A maximum of 20 matching employees can be
+    returned in a single response.
+    """
+
+    results: list[EmployeeSearchResult] = Field(
+        default_factory=list,
+        max_length=20,
+    )
+
+    total_results: int = Field(
+        strict=True,
+        ge=0,
+        le=20,
+    )
+
+    @model_validator(mode="after")
+    def validate_search_results(self):
+        """
+        Validate result count and employee uniqueness.
+        """
+
+        if self.total_results != len(self.results):
+            raise ValueError(
+                "Employee search result count mismatch."
+            )
+
+        employee_ids = [
+            employee.employee_id.casefold()
+            for employee in self.results
+        ]
+
+        if len(employee_ids) != len(set(employee_ids)):
+            raise ValueError(
+                "Duplicate employee search results."
+            )
 
         return self

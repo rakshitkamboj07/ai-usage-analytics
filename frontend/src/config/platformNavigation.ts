@@ -906,9 +906,10 @@ const V0 = developmentPlatform({
 
 /* ============================================================
    SECTION 18 - GitHub Copilot
+   Connected Analytics Platform
    ============================================================ */
 
-const GITHUB_COPILOT = developmentPlatform({
+const GITHUB_COPILOT: AIPlatformNavigation = {
 
   id: "github-copilot",
 
@@ -917,14 +918,98 @@ const GITHUB_COPILOT = developmentPlatform({
   fullName: "GitHub Copilot",
 
   description:
-    "GitHub Copilot adoption, developer engagement, licenses and costs.",
+    "GitHub Copilot adoption, developer engagement, productivity, license utilization and cost analytics.",
 
   icon: Bot,
 
+  iconColor: "#FFFFFF",
+
   iconBackground: "#475569",
 
-});
+  integrationStatus: "connected",
 
+  children: [
+
+    /* --------------------------------------------------------
+       01 - Overview
+       Live dashboard routing handled by Sidebar.tsx
+       -------------------------------------------------------- */
+
+    developmentPage(
+      "github-copilot",
+      "overview",
+      "Review GitHub Copilot enterprise adoption, active developers, assigned licenses and coding productivity.",
+    ),
+
+    /* --------------------------------------------------------
+       02 - Adoption and Engagement
+       -------------------------------------------------------- */
+
+    developmentPage(
+      "github-copilot",
+      "adoption-engagement",
+      "Monitor daily and monthly active developers, engagement trends, feature adoption and coding activity.",
+    ),
+
+    /* --------------------------------------------------------
+       03 - Users and Departments
+       -------------------------------------------------------- */
+
+    {
+      ...developmentPage(
+      "github-copilot",
+      "users-departments",
+      "Explore developer-level Copilot usage, employee activity and department-level adoption.",
+    ),
+      label: "Users & Activity",
+    },
+
+    /* --------------------------------------------------------
+       04 - App and Surface Usage
+       -------------------------------------------------------- */
+
+    {
+      ...developmentPage(
+      "github-copilot",
+      "application-surface-usage",
+      "Analyze IDE usage, programming languages, AI models, Copilot Chat, Agent Mode and CLI adoption.",
+    ),
+      label: "App & Surface Usage",
+    },
+
+    /* --------------------------------------------------------
+       05 - License Utilization
+       -------------------------------------------------------- */
+
+    developmentPage(
+      "github-copilot",
+      "license-utilization",
+      "Review assigned GitHub Copilot licenses, seat activity and utilization trends.",
+    ),
+
+    /* --------------------------------------------------------
+       06 - Seat Optimization
+       -------------------------------------------------------- */
+
+    developmentPage(
+      "github-copilot",
+      "seat-optimization",
+      "Identify inactive licenses, underutilized seats and potential license optimization opportunities.",
+    ),
+
+    /* --------------------------------------------------------
+       07 - Cost Centers
+       -------------------------------------------------------- */
+
+    developmentPage(
+      "github-copilot",
+      "cost-centers",
+      "Analyze GitHub Copilot billing, AI credit consumption, token usage and available cost allocation.",
+    ),
+
+  ],
+
+};
 
 /* ============================================================
    SECTION 19 - Centralized Platform Registry

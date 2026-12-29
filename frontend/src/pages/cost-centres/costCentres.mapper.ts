@@ -492,6 +492,9 @@ export function mapEmployee(
     );
 
   return {
+
+    employeeId: employee.employee_id ?? null,
+
     displayName,
 
     initials:

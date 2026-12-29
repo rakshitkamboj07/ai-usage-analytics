@@ -281,9 +281,115 @@ export function isReportGenerationEnabled():
    Accepts positive, safe integer department identifiers.
    ============================================================ */
 
+/* ============================================================
+   GitHub Copilot - Protected Analytics Endpoints
+
+   Administrator-only endpoints:
+
+   - Enterprise overview
+   - Developer dashboard
+   - Individual developer profiles
+
+   Query parameters are supplied separately by apiClient.
+   ============================================================ */
+
+const GITHUB_COPILOT_OVERVIEW_ENDPOINT =
+  "/github-copilot/overview";
+
+const GITHUB_COPILOT_USERS_ENDPOINT =
+  "/github-copilot/users";
+
+const GITHUB_COPILOT_SURFACES_ENDPOINT =
+  "/github-copilot/surfaces";
+
+const GITHUB_COPILOT_PROFILE_ENDPOINT =
+  /^\/github-copilot\/users\/([1-9][0-9]{0,18})$/;
+
+/* ============================================================
+   Validate GitHub Developer Profile
+   ============================================================ */
+
+function isGitHubCopilotProfileEndpoint(
+  endpoint: string,
+): boolean {
+
+  const match =
+    GITHUB_COPILOT_PROFILE_ENDPOINT.exec(
+      endpoint,
+    );
+
+  if (!match || match[0] !== endpoint) {
+
+    return false;
+
+  }
+
+  const identifier = match[1];
+
+  if (!identifier) {
+
+    return false;
+
+  }
+
+  // PostgreSQL signed BIGINT maximum.
+  // Compare as strings to avoid precision loss.
+
+  const maximumId = "9223372036854775807";
+
+  if (identifier.length < maximumId.length) {
+
+    return true;
+
+  }
+
+  return (
+    identifier.length === maximumId.length &&
+    identifier <= maximumId
+  );
+
+}
+
+/* ============================================================
+   Validate Protected GitHub Copilot Endpoints
+   ============================================================ */
+
+function isGitHubCopilotAdminEndpoint(
+  endpoint: string,
+): boolean {
+
+  return (
+
+    endpoint === GITHUB_COPILOT_OVERVIEW_ENDPOINT ||
+
+    endpoint === GITHUB_COPILOT_USERS_ENDPOINT ||
+
+    endpoint === GITHUB_COPILOT_SURFACES_ENDPOINT ||
+
+    isGitHubCopilotProfileEndpoint(endpoint)
+
+  );
+
+}
+
+/* ============================================================
+   Cost Centre Employee Endpoint Validation
+   ============================================================ */
+
 function isCostCentreEmployeeEndpoint(
   endpoint: string,
 ): boolean {
+
+  // Global employee search requires the same administrator
+  // authorization as the department employee directory.
+
+  if (
+    endpoint ===
+    "/cost-centres/departments/employees/search"
+  ) {
+    return true;
+  }
+
 
   const match =
     COST_CENTRE_EMPLOYEE_ENDPOINT.exec(
@@ -385,6 +491,7 @@ function isPreviewEndpointAllowed(
 
   if (
     endpoint === STUDIO_MEMBERS ||
+    isGitHubCopilotAdminEndpoint(endpoint) ||
     endpoint === ADMIN_OVERVIEW_ENDPOINT
   ) {
     return isAdminOverviewPreviewEnabled();
@@ -678,6 +785,7 @@ export function getPreviewAuthorization(
   if (
 
     endpoint === STUDIO_MEMBERS ||
+    isGitHubCopilotAdminEndpoint(endpoint) ||
     endpoint === ADMIN_OVERVIEW_ENDPOINT ||
 
     endpoint.startsWith("/report-exports/") ||

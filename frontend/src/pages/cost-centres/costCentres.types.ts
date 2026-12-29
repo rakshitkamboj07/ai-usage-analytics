@@ -57,6 +57,8 @@ export interface CostCentresOverview {
 }
 
 export interface EmployeeUsage {
+
+  readonly employee_id?: NullableString | undefined;
   readonly display_name: NullableString;
 
   readonly copilot_paid: NullableBoolean;
@@ -214,6 +216,8 @@ export interface DepartmentViewModel {
    ========================================= */
 
 export interface EmployeeViewModel {
+
+  readonly employeeId?: NullableString;
   readonly displayName: NullableString;
 
   readonly initials: string;

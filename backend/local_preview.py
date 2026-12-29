@@ -596,6 +596,10 @@ def require_preview_access(
 # This implementation is for a single-process local preview.
 # A new administrator login supersedes the previous grant.
 
+from app.services.employee_directory_cache import (
+    EmployeeDirectoryCache,
+)
+
 _grant_lock = _Lock()
 
 _grant = None
@@ -615,6 +619,17 @@ def _valid_preview_bearer(
 
     protected = (
 
+        # GitHub Copilot analytics require a verified
+        # administrator grant.
+
+        request.scope["path"].startswith(
+            "/api/v1/github-copilot/"
+        )
+
+        or
+
+
+
         # Validate the actual incoming employee endpoint.
         request.scope["path"].startswith("/api/v1/cost-centres/departments/")
 
@@ -633,6 +648,11 @@ def _valid_preview_bearer(
 
         or route == "/api/v1/copilot-studio/members"
         or route == "/api/v1/preview-admin/logout"
+    )
+
+    # GitHub Copilot surface administrator access.
+    protected = protected or (
+        request.scope["path"] == "/api/v1/github-copilot/surfaces"
     )
 
     if not protected:
@@ -669,6 +689,28 @@ def _valid_preview_bearer(
             status_code=403,
             detail="Administrator verification required.",
         )
+
+
+    # Provide the cache only after administrator verification.
+
+    if request.scope["path"].startswith(
+        "/api/v1/cost-centres/departments/"
+    ):
+
+        with _grant_lock:
+
+            if (
+                grant is None
+                or grant is not _grant
+                or time.monotonic() >= grant[2]
+            ):
+
+                raise HTTPException(
+                    status_code=403,
+                    detail="Administrator verification required.",
+                )
+
+            request.state.employee_cache = grant[3]
 
     return True
 
@@ -790,10 +832,20 @@ def _authenticate_admin(
 
             token = secrets.token_urlsafe(48)
 
+            new_cache = EmployeeDirectoryCache(
+                min(deadline, session.expires_at)
+            )
+
+            # Invalidate the preceding administrator cache.
+
+            if _grant is not None:
+                _grant[3].close()
+
             _grant = (
                 session,
                 token,
                 deadline,
+                new_cache,
             )
 
         return {
@@ -924,6 +976,8 @@ def preview_admin_logout(
 
             _grant[1].encode(),
         ):
+
+            _grant[3].close()
 
             _grant = None
 
@@ -1767,6 +1821,66 @@ def require_admin_overview_preview_access(
             },
 
         )
+
+
+# ============================================================
+# GitHub Copilot - Local Administrator Preview
+# ============================================================
+
+from app.api.v1.github_copilot import (
+    build_github_copilot_router,
+)
+
+
+from app.api.v1.github_copilot_users import (
+    build_github_copilot_users_router,
+)
+
+from app.api.v1.github_copilot_surfaces import (
+    build_github_copilot_surfaces_router,
+)
+
+
+app.include_router(
+
+    build_github_copilot_router(
+        require_admin_overview_preview_access,
+    ),
+
+    prefix="/api/v1",
+
+)
+
+
+# ============================================================
+# GitHub Copilot - Users and Activity
+#
+# Developer dashboard and individual developer profiles.
+# Uses the existing GitHub administrator authorization.
+# ============================================================
+
+app.include_router(
+
+    build_github_copilot_users_router(
+        require_admin_overview_preview_access,
+    ),
+
+    prefix="/api/v1",
+
+)
+
+
+# GitHub Copilot App and Surface Usage
+app.include_router(
+
+    build_github_copilot_surfaces_router(
+        require_admin_overview_preview_access,
+    ),
+
+    prefix="/api/v1",
+
+)
+
 
 
 # ============================================================

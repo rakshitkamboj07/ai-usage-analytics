@@ -9,6 +9,8 @@ import type {
   ReportingPeriod,
 } from "../pages/cost-centres/costCentres.types";
 
+
+
 /* =========================================
    AI Usage Pulse
    Cost Centres API Response Validation
@@ -260,6 +262,15 @@ export const costCentresOverviewSchema =
 
 export const costCentreEmployeeUsageSchema =
   z.strictObject({
+
+    employee_id: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^\S+$/)
+      .nullable()
+      .optional(),
+
     display_name: nameSchema.nullable(),
 
     copilot_paid: nullableBooleanSchema,
@@ -389,4 +400,143 @@ export type CostCentresOverviewQuery =
 export type DepartmentEmployeesQuery =
   z.infer<
     typeof departmentEmployeesQuerySchema
+  >;
+
+/* =========================================
+   12. Global Employee Search Request
+   ========================================= */
+
+export const employeeSearchRequestSchema =
+  z.object({
+    query: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100),
+  }).strict();
+
+
+/* =========================================
+   13. Global Employee Search Result
+   ========================================= */
+
+export const employeeSearchResultSchema =
+  z.object({
+
+    employee_id: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^\S+$/),
+
+    display_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255),
+
+    department_id: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER),
+
+    department_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255),
+
+  }).strict();
+
+
+/* =========================================
+   14. Global Employee Search Response
+   ========================================= */
+
+export const employeeSearchResponseSchema =
+  z.object({
+
+    results: z
+      .array(employeeSearchResultSchema)
+      .max(20),
+
+    total_results: z
+      .number()
+      .int()
+      .min(0)
+      .max(20),
+
+  })
+  .strict()
+  .superRefine((response, context) => {
+
+    // Validate response count.
+
+    if (
+      response.total_results !==
+      response.results.length
+    ) {
+
+      context.addIssue({
+        code: "custom",
+        path: ["total_results"],
+        message:
+          "Employee search result count mismatch.",
+      });
+
+    }
+
+    // Prevent duplicate employee identities.
+
+    const employeeIds = new Set<string>();
+
+    response.results.forEach(
+      (employee, index) => {
+
+        const employeeId =
+          employee.employee_id.toLowerCase();
+
+        if (employeeIds.has(employeeId)) {
+
+          context.addIssue({
+            code: "custom",
+            path: [
+              "results",
+              index,
+              "employee_id",
+            ],
+            message:
+              "Duplicate employee search result.",
+          });
+
+          return;
+
+        }
+
+        employeeIds.add(employeeId);
+
+      },
+    );
+
+  });
+
+
+/* =========================================
+   15. Employee Search Type Definitions
+   ========================================= */
+
+export type EmployeeSearchRequest =
+  z.infer<
+    typeof employeeSearchRequestSchema
+  >;
+
+export type EmployeeSearchResult =
+  z.infer<
+    typeof employeeSearchResultSchema
+  >;
+
+export type EmployeeSearchResponse =
+  z.infer<
+    typeof employeeSearchResponseSchema
   >;

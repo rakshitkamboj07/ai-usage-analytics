@@ -1,4 +1,17 @@
 import {
+  useSyncExternalStore as useGrantState,
+} from "react";
+
+import {
+  hasAdminGrant as validGrant,
+  subscribePreviewSession as subscribeGrant,
+} from "../../services/previewSession";
+
+import {
+  usePreviewMode as useGitHubMode,
+} from "../../services/previewMode";
+
+import {
   createContext,
   lazy,
   Suspense,
@@ -1576,3 +1589,86 @@ export function useAdminReportExportEnabled(): boolean {
 
   );
 }
+
+
+export function useSearchAdminAccess() {
+  const access = useAdministrationAccess();
+  return access?.isPreview === true &&
+    access.status === "authorized" && access.sessionAvailable &&
+    !!access.cacheScope && hasActivePreviewSession(access.cacheScope);
+}
+
+
+
+/* ============================================================
+   GitHub Copilot Analytics Access
+   ============================================================ */
+
+export const GH_ROUTE =
+  "/github-copilot/overview";
+
+
+function watchGitHubGrant(
+  notify: () => void,
+) {
+
+  const stop = subscribeGrant(notify);
+
+  const timer = window.setInterval(
+    notify,
+    1000,
+  );
+
+  return () => {
+
+    stop();
+
+    window.clearInterval(timer);
+
+  };
+
+}
+
+
+export function useGitHubScope(): string | null {
+
+  const access = useAdministrationAccess();
+
+  const scope = access?.cacheScope ?? null;
+
+  const mode = useGitHubMode(scope);
+
+  const granted = useGrantState(
+
+    watchGitHubGrant,
+
+    () => validGrant(scope),
+
+    () => false,
+
+  );
+
+  if (
+    !scope ||
+    !access?.sessionAvailable ||
+    access.status !== "authorized"
+  ) {
+    return null;
+  }
+
+  if (access.isPreview) {
+
+    return (
+      mode === "admin" && granted
+        ? scope
+        : null
+    );
+
+  }
+
+  return access.administratorAccess
+    ? scope
+    : null;
+
+}
+

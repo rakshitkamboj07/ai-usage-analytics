@@ -283,3 +283,69 @@ async def versioned_health() -> dict[str, str]:
 # - No database schema modifications are performed here.
 #
 # ============================================================
+
+
+# ============================================================
+# GitHub Copilot Enterprise Analytics
+# ============================================================
+
+from app.api.v1.github_copilot import (
+    build_github_copilot_router,
+)
+
+
+from app.api.v1.github_copilot_users import (
+    build_github_copilot_users_router,
+)
+
+from app.api.v1.github_copilot_surfaces import (
+    build_github_copilot_surfaces_router,
+)
+
+
+router.include_router(
+
+    build_github_copilot_router(
+        require_analytics_admin,
+    ),
+
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+
+)
+
+
+# ============================================================
+# GitHub Copilot - Users and Activity
+#
+# Developer dashboard and individual developer profiles.
+# Uses the existing GitHub administrator authorization.
+# ============================================================
+
+router.include_router(
+
+    build_github_copilot_users_router(
+        require_analytics_admin,
+    ),
+
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+
+)
+
+
+# GitHub Copilot App and Surface Usage
+router.include_router(
+
+    build_github_copilot_surfaces_router(
+        require_analytics_admin,
+    ),
+
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+
+)
+

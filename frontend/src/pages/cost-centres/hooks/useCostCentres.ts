@@ -313,6 +313,7 @@ export function useDepartmentEmployees(
   departmentId: number | null,
   period: ReportingPeriod = "D90",
   options: CostCentresQueryOptions = {},
+  requestedEmployeeId: string | null = null,
 ) {
 
   const accessAllowed =
@@ -333,11 +334,23 @@ export function useDepartmentEmployees(
   return useQuery({
 
     queryKey:
-      costCentreQueryKeys.employees(
-        scope,
-        enabled ? departmentId : null,
-        period,
-      ),
+      requestedEmployeeId !== null
+
+        ? [
+            "analytics",
+            scope,
+            "cost-centres",
+            "employee-profile",
+            enabled ? departmentId : null,
+            period,
+            enabled ? requestedEmployeeId : null,
+          ] as const
+
+        : costCentreQueryKeys.employees(
+            scope,
+            enabled ? departmentId : null,
+            period,
+          ),
 
     queryFn:
       enabled &&
@@ -363,6 +376,7 @@ export function useDepartmentEmployees(
                 departmentId,
                 period,
                 { signal },
+                requestedEmployeeId,
               );
 
             // Verify access again after the response.

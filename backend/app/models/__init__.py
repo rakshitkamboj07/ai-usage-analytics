@@ -112,7 +112,29 @@ from app.models.report_export import ReportExport
 # SECTION 10 - Public Model Registry
 # ============================================================
 
+
+# ============================================================
+# GitHub Copilot Analytics
+# ============================================================
+
+from app.models.github_copilot import (
+    GitHubCopilotSnapshot,
+    GitHubCopilotDailyUsage,
+)
+
+
+# ============================================================
+# GitHub Copilot Developer Analytics
+# ============================================================
+
+from app.models.github_copilot_users import (
+    GitHubCopilotUserSnapshot,
+    GitHubCopilotUserDailyUsage,
+)
+
 __all__ = [
+    "GitHubCopilotSnapshot",
+    "GitHubCopilotDailyUsage",
 
     # --------------------------------------------------------
     # Organization and directory
@@ -172,6 +194,12 @@ __all__ = [
 
     "ReportExport",
 
+
+    # GitHub Copilot developer analytics
+
+    "GitHubCopilotUserSnapshot",
+    "GitHubCopilotUserDailyUsage",
+
 ]
 
 
@@ -191,3 +219,17 @@ __all__ = [
 # - Existing authentication, authorization and privacy
 #   controls remain unchanged.
 # ============================================================
+
+
+# GitHub Copilot Surface and Token Analytics
+from app.models.github_copilot_surfaces import (
+    GitHubCopilotSurfaceUsage,
+    GitHubCopilotClientUsage,
+    GitHubCopilotModelUsage,
+)
+
+__all__ += [
+    "GitHubCopilotSurfaceUsage",
+    "GitHubCopilotClientUsage",
+    "GitHubCopilotModelUsage",
+]

@@ -1,3 +1,4 @@
+import { GH_ROUTE } from "../pages/admin/AdminIntegration";
 import {
   lazy,
   Suspense,
@@ -65,6 +66,29 @@ import {
 /* ============================================================
    SECTION 01 - Lazy Loaded Pages
    ============================================================ */
+
+const GitHubAdoptionEngagement = lazy(
+  () =>
+    import(
+      "../pages/github-copilot/GitHubAdoptionEngagement"
+    ),
+);
+
+const GitHubCopilotUsers = lazy(
+  () => import(
+    "../pages/github-copilot/GitHubCopilotUsers"
+  ),
+);
+
+const GitHubCopilotSurfaces = lazy(
+  () => import(
+    "../pages/github-copilot/GitHubCopilotSurfaces"
+  ),
+);
+
+const GitHubOverview = lazy(
+  () => import("../pages/github-copilot/GitHubOverview"),
+);
 
 const Dashboard = lazy(
   () => import("../features/dashboard/Dashboard"),
@@ -535,8 +559,48 @@ function ApplicationRoutes({
                   01 - Administration Dashboard
                   ========================================== */}
 
-              <Route
-                path={ADMIN_ROUTE}
+              {/* GitHub Copilot - Adoption and Engagement */}
+
+          <Route
+            path="/github-copilot/adoption-engagement"
+            element={
+              <LazyPage>
+                <GitHubAdoptionEngagement />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path="/github-copilot/users-activity"
+            element={
+              <LazyPage>
+                <GitHubCopilotUsers />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path="/github-copilot/app-surface-usage"
+            element={
+              <LazyPage>
+                <GitHubCopilotSurfaces />
+              </LazyPage>
+            }
+          />
+
+          {/* GitHub Copilot - Overview */}
+
+          <Route
+            path={GH_ROUTE}
+            element={
+              <LazyPage>
+                <GitHubOverview />
+              </LazyPage>
+            }
+          />
+
+          <Route
+            path={ADMIN_ROUTE}
                 element={
                   previewMode && !adminPreview ? (
                     <Navigate

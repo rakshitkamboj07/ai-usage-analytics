@@ -21,6 +21,19 @@ import type {
   ReportingPeriod,
 } from "../pages/cost-centres/costCentres.types";
 
+import {
+  apiClient as employeeSearchClient,
+} from "./apiClient";
+
+import {
+  employeeSearchRequestSchema,
+  employeeSearchResponseSchema,
+} from "../schemas/costCentres.schema";
+
+import type {
+  EmployeeSearchResponse,
+} from "../schemas/costCentres.schema";
+
 /* =========================================
    AI Usage Pulse
    Cost Centres API Service
@@ -200,6 +213,7 @@ async function getDepartmentEmployees(
   departmentId: number,
   period: ReportingPeriod = "D90",
   options: CostCentreRequestOptions = {},
+  requestedEmployeeId: string | null = null,
 ): Promise<ApiResponse<DepartmentEmployees>> {
   const queryValidation =
     departmentEmployeesQuerySchema.safeParse({
@@ -218,6 +232,20 @@ async function getDepartmentEmployees(
   const validatedPeriod =
     queryValidation.data.period;
 
+  // Validate the employee identity before requesting a profile.
+
+  if (
+    requestedEmployeeId !== null &&
+    (
+      typeof requestedEmployeeId !== "string" ||
+      requestedEmployeeId.length < 1 ||
+      requestedEmployeeId.length > 128 ||
+      /\s/.test(requestedEmployeeId)
+    )
+  ) {
+    throw invalidRequestError();
+  }
+
   const endpoint = buildEmployeeEndpoint(
     validatedDepartmentId,
   );
@@ -227,6 +255,12 @@ async function getDepartmentEmployees(
     {
       params: {
         period: validatedPeriod,
+
+        ...(requestedEmployeeId !== null
+          ? {
+              employee_id: requestedEmployeeId,
+            }
+          : {}),
       },
 
       ...(options.signal
@@ -247,6 +281,22 @@ async function getDepartmentEmployees(
   }
 
   const employeeReport = validation.data;
+
+  // An individual profile request must return exactly
+  // one matching employee.
+
+  if (
+    requestedEmployeeId !== null &&
+    (
+      employeeReport.employees.length !== 1 ||
+      employeeReport.employees[0]?.employee_id !==
+        requestedEmployeeId
+    )
+  ) {
+    throw invalidResponseError(
+      response.metadata,
+    );
+  }
 
   /*
    * Confirm the response belongs to the
@@ -292,3 +342,142 @@ export const costCentresApi = Object.freeze({
 
   getDepartmentEmployees,
 });
+
+/* ============================================================
+   Global Employee Search Configuration
+   ============================================================ */
+
+const EMPLOYEE_SEARCH_ENDPOINT =
+  "/cost-centres/departments/employees/search";
+
+
+/* ============================================================
+   Employee Search Request Options
+   ============================================================ */
+
+export interface EmployeeSearchOptions {
+
+  readonly signal?: AbortSignal;
+
+}
+
+
+/* ============================================================
+   Global Employee Search API
+
+   - Cross-department employee search
+   - Minimum two-character search
+   - Maximum 100-character query
+   - Maximum 20 employee results
+   - Centralized authentication
+   - Request cancellation
+   - Runtime response validation
+   ============================================================ */
+
+export async function searchEmployees(
+  query: string,
+  options: EmployeeSearchOptions = {},
+): Promise<EmployeeSearchResponse> {
+
+  /* ----------------------------------------------------------
+     01. Normalize Search Input
+     ---------------------------------------------------------- */
+
+  const normalizedQuery = query
+    .trim()
+    .replace(/\s+/g, " ");
+
+
+  /* ----------------------------------------------------------
+     02. Prevent Unnecessary Requests
+     ---------------------------------------------------------- */
+
+  if (normalizedQuery.length < 2) {
+
+    return {
+      results: [],
+      total_results: 0,
+    };
+
+  }
+
+
+  /* ----------------------------------------------------------
+     03. Validate Search Request
+     ---------------------------------------------------------- */
+
+  const request =
+    employeeSearchRequestSchema.parse({
+      query: normalizedQuery,
+    });
+
+
+  /* ----------------------------------------------------------
+     04. Check Request Cancellation
+     ---------------------------------------------------------- */
+
+  if (options.signal?.aborted) {
+
+    throw new DOMException(
+      "Employee search cancelled.",
+      "AbortError",
+    );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     05. Execute Authenticated Search
+     ---------------------------------------------------------- */
+
+  const response =
+    await employeeSearchClient.post(
+      EMPLOYEE_SEARCH_ENDPOINT,
+      request,
+      options.signal
+        ? {
+            signal: options.signal,
+          }
+        : {},
+    );
+
+
+  /* ----------------------------------------------------------
+     06. Ignore Cancelled Responses
+     ---------------------------------------------------------- */
+
+  if (options.signal?.aborted) {
+
+    throw new DOMException(
+      "Employee search cancelled.",
+      "AbortError",
+    );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     07. Validate Employee Search Response
+     ---------------------------------------------------------- */
+
+  const validatedResponse =
+    employeeSearchResponseSchema.safeParse(
+      response.data,
+    );
+
+  if (!validatedResponse.success) {
+
+    throw new Error(
+      "Employee search returned an invalid response.",
+    );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     08. Return Validated Employee Results
+     ---------------------------------------------------------- */
+
+  return validatedResponse.data;
+
+}

@@ -84,6 +84,63 @@ class Settings(BaseSettings):
         "TenantID"
     )
 
+    # ========================================================
+    # GitHub Copilot - Application Configuration
+    # ========================================================
+
+    GITHUB_COPILOT_ENABLED: bool = False
+
+    GITHUB_APP_ID: int | None = Field(
+        default=None,
+        gt=0,
+    )
+
+    GITHUB_CLIENT_ID: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+    )
+
+    GITHUB_INSTALLATION_ID: int | None = Field(
+        default=None,
+        gt=0,
+    )
+
+    GITHUB_PRIVATE_KEY_PATH: Path | None = None
+
+    GITHUB_ORGANIZATION: str | None = None
+
+    GITHUB_ENTERPRISE: str | None = None
+
+    # GitHub API request configuration
+
+    GITHUB_REQUEST_TIMEOUT_SECONDS: int = Field(
+        default=30,
+        ge=5,
+        le=120,
+    )
+
+    GITHUB_MAX_RETRIES: int = Field(
+        default=3,
+        ge=0,
+        le=5,
+    )
+
+    # Refresh installation token before expiry.
+
+    GITHUB_TOKEN_REFRESH_BUFFER_SECONDS: int = Field(
+        default=300,
+        ge=60,
+        le=600,
+    )
+
+    # Synchronization remains disabled until
+    # API permissions have been verified.
+
+    GITHUB_SYNC_LIVE_ENABLED: bool = False
+
+    GITHUB_SYNC_SCHEDULED_ENABLED: bool = False
+
     # Microsoft Graph
     GRAPH_TENANT_ID: str | None = None
     GRAPH_CLIENT_ID: str | None = None

@@ -27,6 +27,31 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# ============================================================
+# Independently managed local preview credentials
+# ============================================================
+
+def include_migration_object(
+    obj,
+    name,
+    type_,
+    reflected,
+    compare_to,
+):
+
+    if (
+        type_ == "table"
+        and name == "preview_admin_credentials"
+        and reflected
+        and compare_to is None
+    ):
+
+        return False
+
+    return True
+
+
+
 
 # ============================================================
 # SECTION 03 - Approved Local Database Targets
@@ -120,6 +145,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=engine.url,
         target_metadata=target_metadata,
+        include_object=include_migration_object,
         literal_binds=True,
         dialect_opts={
             "paramstyle": "named",
@@ -167,6 +193,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            include_object=include_migration_object,
         )
 
         with context.begin_transaction():
