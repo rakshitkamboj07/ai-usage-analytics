@@ -112,7 +112,7 @@ function formatMetric(
     !Number.isFinite(value) ||
     value < 0
   ) {
-    return "ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â";
+    return " - ";
   }
 
   if (format === "percentage") {

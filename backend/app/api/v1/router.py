@@ -406,3 +406,22 @@ router.include_router(
 
 )
 
+
+# Copilot Studio administrator analytics
+
+from app.api.v1.copilot_studio_dashboard import (
+    build_copilot_studio_dashboard_router,
+)
+
+router.include_router(
+
+    build_copilot_studio_dashboard_router(
+        require_analytics_admin,
+    ),
+
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+
+)
+

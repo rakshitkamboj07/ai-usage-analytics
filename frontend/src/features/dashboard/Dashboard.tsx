@@ -106,7 +106,7 @@ function formatCount(
   metric?: DashboardMetric<number>,
 ): string {
   if (metric?.value == null) {
-    return "â€”";
+    return " - ";
   }
 
   return numberFormatter.format(metric.value);
@@ -116,7 +116,7 @@ function formatPercentage(
   metric?: DashboardMetric<number>,
 ): string {
   if (metric?.value == null) {
-    return "â€”";
+    return " - ";
   }
 
   return `${percentageFormatter.format(
@@ -128,7 +128,7 @@ function formatSeatAllocation(
   metric?: DashboardMetric<DashboardSeatAllocation>,
 ): string {
   if (metric?.value == null) {
-    return "â€”";
+    return " - ";
   }
 
   const { assigned, enabled } = metric.value;

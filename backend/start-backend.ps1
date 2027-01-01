@@ -241,6 +241,37 @@ def main():
             local_preview.admin_overview_preview_approved(),
         )
 
+        # DATAVERSE_STARTUP_CONFIGURATION_BEGIN
+
+        from app.integrations.dataverse_client import (
+            get_dataverse_environment,
+        )
+
+        dataverse_k_hub = get_dataverse_environment(
+            "K-HUB-ENV"
+        )
+
+        dataverse_preprod = get_dataverse_environment(
+            "PREPROD-COPILOT"
+        )
+
+        if (
+            dataverse_k_hub.base_url
+            == dataverse_preprod.base_url
+        ):
+
+            raise RuntimeError(
+                "Dataverse environments must have distinct URLs."
+            )
+
+        print("Dataverse K-HUB-ENV configured: PASS")
+
+        print("Dataverse PREPROD-COPILOT configured: PASS")
+
+        print("Dataverse environment isolation: PASS")
+
+        # DATAVERSE_STARTUP_CONFIGURATION_END
+
         if not all(
             value is True
             for value in feature_checks.values()

@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    AI Usage Pulse
    Enterprise AI Platform Navigation
 
@@ -1558,3 +1558,4 @@ if (import.meta.env.DEV) {
    - Existing data privacy controls remain applicable.
 
    ============================================================ */
+

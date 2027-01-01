@@ -29,6 +29,8 @@ import {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
+const COPILOT_STUDIO_TIMEOUT_MS = 180_000;
+
 const EXPORT_TIMEOUT_MS = 120_000;
 
 const MAX_RETRY_AFTER_SECONDS = 300;
@@ -821,6 +823,10 @@ async function get(
           endpoint,
           {
             params: options.params,
+            timeout:
+              endpoint === "/copilot-studio/analytics"
+                ? COPILOT_STUDIO_TIMEOUT_MS
+                : REQUEST_TIMEOUT_MS,
 
             signal: options.signal,
 

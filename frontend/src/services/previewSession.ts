@@ -51,6 +51,29 @@ const ALLOWED_ENDPOINTS = new Set<string>([
 
 const STUDIO_MEMBERS = "/copilot-studio/members";
 
+/* ============================================================
+   Copilot Studio Administrator Analytics Endpoints
+   ============================================================ */
+
+const COPILOT_STUDIO_ANALYTICS_ENDPOINT =
+  "/copilot-studio/analytics";
+
+const COPILOT_STUDIO_SNAPSHOT_STATUS_ENDPOINT =
+  "/copilot-studio/analytics/snapshot-status";
+
+function isCopilotStudioAnalyticsAdminEndpoint(
+  endpoint: string,
+): boolean {
+
+  return (
+    endpoint === COPILOT_STUDIO_ANALYTICS_ENDPOINT ||
+    endpoint === COPILOT_STUDIO_SNAPSHOT_STATUS_ENDPOINT
+  );
+}
+
+
+
+
 
 /* ============================================================
    SECTION 04 - Cost Centres Endpoints
@@ -501,7 +524,8 @@ function isPreviewEndpointAllowed(
 
   if (
     endpoint === STUDIO_MEMBERS ||
-    isGitHubCopilotAdminEndpoint(endpoint) ||
+    (isGitHubCopilotAdminEndpoint(endpoint) ||
+    isCopilotStudioAnalyticsAdminEndpoint(endpoint)) ||
     endpoint === ADMIN_OVERVIEW_ENDPOINT
   ) {
     return isAdminOverviewPreviewEnabled();
@@ -796,7 +820,8 @@ export function getPreviewAuthorization(
   if (
 
     endpoint === STUDIO_MEMBERS ||
-    isGitHubCopilotAdminEndpoint(endpoint) ||
+    (isGitHubCopilotAdminEndpoint(endpoint) ||
+    isCopilotStudioAnalyticsAdminEndpoint(endpoint)) ||
     endpoint === ADMIN_OVERVIEW_ENDPOINT ||
 
     endpoint.startsWith("/report-exports/") ||

@@ -148,6 +148,13 @@ class Settings(BaseSettings):
 
     GITHUB_SYNC_SCHEDULED_ENABLED: bool = False
 
+    # ============================================================
+    # Microsoft Dataverse - Copilot Studio
+    # ============================================================
+
+    DATAVERSE_K_HUB_URL: str | None = None
+    DATAVERSE_PREPROD_URL: str | None = None
+
     # Microsoft Graph
     GRAPH_TENANT_ID: str | None = None
     GRAPH_CLIENT_ID: str | None = None

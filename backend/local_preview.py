@@ -1908,6 +1908,23 @@ app.include_router(
 )
 
 
+# Copilot Studio administrator analytics
+
+from app.api.v1.copilot_studio_dashboard import (
+    build_copilot_studio_dashboard_router,
+)
+
+app.include_router(
+
+    build_copilot_studio_dashboard_router(
+        require_admin_overview_preview_access,
+    ),
+
+    prefix="/api/v1",
+
+)
+
+
 
 # ============================================================
 # Administration Overview Preview Endpoint
