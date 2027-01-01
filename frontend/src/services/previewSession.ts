@@ -1,3 +1,4 @@
+import { isAzureSsoProduction } from "./azureSso";
 /* ============================================================
    AI Usage Pulse
    Local Preview Session Management
@@ -149,6 +150,12 @@ export function subscribePreviewSession(
    ============================================================ */
 
 export function isPreviewEnabled(): boolean {
+
+  if (isAzureSsoProduction()) {
+    return false;
+  }
+
+
 
   return (
 
@@ -302,6 +309,9 @@ const GITHUB_COPILOT_USERS_ENDPOINT =
 const GITHUB_COPILOT_SURFACES_ENDPOINT =
   "/github-copilot/surfaces";
 
+const GITHUB_COPILOT_LICENSE_UTILIZATION_ENDPOINT =
+  "/github-copilot/license-utilization";
+
 const GITHUB_COPILOT_PROFILE_ENDPOINT =
   /^\/github-copilot\/users\/([1-9][0-9]{0,18})$/;
 
@@ -364,7 +374,7 @@ function isGitHubCopilotAdminEndpoint(
 
     endpoint === GITHUB_COPILOT_USERS_ENDPOINT ||
 
-    endpoint === GITHUB_COPILOT_SURFACES_ENDPOINT ||
+    (endpoint === GITHUB_COPILOT_SURFACES_ENDPOINT || endpoint === GITHUB_COPILOT_LICENSE_UTILIZATION_ENDPOINT) ||
 
     isGitHubCopilotProfileEndpoint(endpoint)
 
@@ -670,6 +680,7 @@ export function startPreviewSession(
    ============================================================ */
 
 export function clearPreviewSession(): void {
+  adminAttempt++;
 
   clearExpirationTimer();
 
@@ -952,38 +963,87 @@ export function revokePreviewAdmin(): void {
    Administrator Login
    ============================================================ */
 
-export async function loginPreviewAdmin(
-  scope: string,
-  password: string,
-  signal: AbortSignal,
-  onExpiry: () => void,
-): Promise<void> {
+/* ============================================================
+   Direct Administrator Session Authentication
+
+   Validate the backend-issued administrator session token
+   before enabling administrator access.
+   ============================================================ */
+
+let adminAttempt = 0;
+
+
+export async function startDirectAdminSession(
+
+  suppliedToken: string,
+
+  signal?: AbortSignal,
+
+): Promise<string> {
+
+  /* ----------------------------------------------------------
+     Validate Local Environment
+     ---------------------------------------------------------- */
+
+  const token = suppliedToken.trim();
 
   if (
 
-    !session ||
-
-    !hasActivePreviewSession(scope) ||
+    !isPreviewEnabled() ||
 
     !isAdminOverviewPreviewEnabled()
 
   ) {
 
     throw new Error(
-      "Admin Preview is unavailable.",
+      "Administrator access is unavailable.",
     );
+
   }
+
+
+  /* ----------------------------------------------------------
+     Validate Session Token
+     ---------------------------------------------------------- */
+
+  if (!/^[A-Za-z0-9_-]{64}$/.test(token)) {
+
+    throw new Error(
+      "Invalid session token.",
+    );
+
+  }
+
+  if (session || grant) {
+
+    throw new Error(
+      "End the current session first.",
+    );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Verify Administrator Token With Backend
+     ---------------------------------------------------------- */
+
+  const attempt = ++adminAttempt;
 
   const started = Date.now();
 
   const response = await fetch(
 
-    PREVIEW_API_URL + "/preview-admin/login",
+    PREVIEW_API_URL + "/preview-admin/session",
 
     {
+
       method: "POST",
 
-      signal,
+      headers: {
+
+        Authorization: "Bearer " + token,
+
+      },
 
       credentials: "omit",
 
@@ -991,104 +1051,210 @@ export async function loginPreviewAdmin(
 
       cache: "no-store",
 
-      headers: {
+      signal: signal ?? null,
 
-        Authorization:
-          "Bearer " + session.token,
-
-        "Content-Type":
-          "application/json",
-      },
-
-      body: JSON.stringify({
-        password,
-      }),
     },
+
   );
 
-  if (response.status === 429) {
 
-    throw new Error(
-      "Account locked. Try again in 15 minutes.",
-    );
-  }
-
-  if (response.status === 401) {
-
-    throw new Error(
-      "Preview expired. Start a new session.",
-    );
-  }
-
-  if (response.status === 403) {
-
-    throw new Error(
-      "Sign-in denied. Check the password and admin approval.",
-    );
-  }
-
-  if (!response.ok) {
-
-    throw new Error(
-      "Admin verification unavailable.",
-    );
-  }
-
-  const data = await response.json();
+  /* ----------------------------------------------------------
+     Handle Authentication Errors
+     ---------------------------------------------------------- */
 
   if (
 
-    typeof data.token !== "string" ||
+    response.status === 401 ||
 
-    !/^[A-Za-z0-9_-]{64}$/.test(data.token) ||
-
-    !Number.isInteger(data.expires_in) ||
-
-    data.expires_in < 1 ||
-
-    data.expires_in > 1800
+    response.status === 403
 
   ) {
 
     throw new Error(
-      "Invalid admin session.",
+      "Session token denied or expired.",
     );
+
   }
 
-  const expires =
-    started + data.expires_in * 1000;
+  if (response.status !== 200) {
+
+    throw new Error(
+      "Administrator verification unavailable.",
+    );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Validate Administrator Role and Expiration
+     ---------------------------------------------------------- */
+
+  const data = await response.json();
+
+  const seconds = data?.expires_in;
 
   if (
 
-    signal.aborted ||
+    data?.role !== "admin" ||
 
-    !hasActivePreviewSession(scope) ||
+    !Number.isInteger(seconds) ||
+
+    seconds < 1 ||
+
+    seconds > 1800
+
+  ) {
+
+    throw new Error(
+      "Invalid administrator session response.",
+    );
+
+  }
+
+
+  /* ----------------------------------------------------------
+     Synchronize Backend and Frontend Expiration
+     ---------------------------------------------------------- */
+
+  const expires =
+
+    started +
+
+    Math.min(
+
+      SESSION_DURATION_MS,
+
+      seconds * 1000,
+
+    );
+
+  if (
+
+    signal?.aborted ||
+
+    attempt !== adminAttempt ||
+
+    session ||
+
+    grant ||
+
+    !isPreviewEnabled() ||
+
+    !isAdminOverviewPreviewEnabled() ||
 
     expires <= Date.now()
 
   ) {
 
-    void discardToken(data.token);
-
     throw new Error(
-      "Preview session expired.",
+      "Session cancelled or expired.",
     );
+
   }
 
-  clearTimeout(adminTimer);
 
-  grant = {
-    scope,
-    token: data.token,
-    expires,
+  /* ----------------------------------------------------------
+     Create Isolated Session Scope
+     ---------------------------------------------------------- */
+
+  const scope =
+
+    "preview-" + crypto.randomUUID();
+
+  clearExpirationTimer();
+
+
+  /* ----------------------------------------------------------
+     Initialize Verified Session
+     ---------------------------------------------------------- */
+
+  session = {
+
+    token,
+
+    cacheScope: scope,
+
+    expiresAt: expires,
+
   };
 
-  adminTimer = setTimeout(() => {
 
-    revokePreviewAdmin();
+  /* ----------------------------------------------------------
+     Establish Administrator Grant
+     ---------------------------------------------------------- */
 
-    onExpiry();
+  grant = {
 
-  }, expires - Date.now());
+    token,
+
+    scope,
+
+    expires,
+
+  };
+
+
+  /* ----------------------------------------------------------
+     Automatic Session Expiration
+     ---------------------------------------------------------- */
+
+  expirationTimer = setTimeout(
+
+    () => {
+
+      if (session?.cacheScope === scope) {
+
+        clearPreviewSession();
+
+      }
+
+    },
+
+    Math.max(
+
+      0,
+
+      expires - Date.now(),
+
+    ),
+
+  );
+
+
+  /* ----------------------------------------------------------
+     Notify Session Subscribers
+     ---------------------------------------------------------- */
+
+  notifySessionListeners();
+
+  return scope;
+
+}
+
+
+/* ============================================================
+   Temporary Header Compatibility
+
+   The previous browser password flow is disabled.
+   ============================================================ */
+
+export async function loginPreviewAdmin(
+
+  _scope: string,
+
+  _password: string,
+
+  _signal: AbortSignal,
+
+  _onExpiry: () => void,
+
+): Promise<void> {
+
+  throw new Error(
+
+    "Use the session token on the login page.",
+
+  );
+
 }
 

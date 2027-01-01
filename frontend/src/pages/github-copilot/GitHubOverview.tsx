@@ -1,3 +1,15 @@
+import {
+  GitHubKpiCard,
+  GitHubKpiSkeleton,
+} from "./components/GitHubKpiCard";
+
+import {
+  Users as LicenseUsersIcon,
+  UserCheck as MonthlyUsersIcon,
+  Activity as DailyActivityIcon,
+  Gauge as UtilizationGaugeIcon,
+} from "lucide-react";
+
 import { useQuery } from "@tanstack/react-query";
 
 import { z } from "zod";
@@ -450,21 +462,15 @@ function Overview({
 
         <div
           className="
-            grid gap-4
+            grid grid-cols-1 gap-3
             sm:grid-cols-2
-            xl:grid-cols-4
+            lg:grid-cols-4
           "
         >
 
           {[1, 2, 3, 4].map((item) => (
 
-            <div
-              key={item}
-              className="
-                h-32 animate-pulse
-                rounded-xl bg-slate-200
-              "
-            />
+            <GitHubKpiSkeleton key={item} />
 
           ))}
 
@@ -599,7 +605,8 @@ function Overview({
       description:
         "Current license inventory",
 
-      accent: "border-l-blue-500",
+      tone: "blue" as const,
+      icon: LicenseUsersIcon,
 
     },
 
@@ -616,7 +623,8 @@ function Overview({
           quality.latest_observation_date,
         )}`,
 
-      accent: "border-l-teal-500",
+      tone: "teal" as const,
+      icon: MonthlyUsersIcon,
 
     },
 
@@ -633,7 +641,8 @@ function Overview({
           quality.latest_observation_date,
         )}`,
 
-      accent: "border-l-violet-500",
+      tone: "purple" as const,
+      icon: DailyActivityIcon,
 
     },
 
@@ -648,7 +657,8 @@ function Overview({
       description:
         "Compared with current seats",
 
-      accent: "border-l-amber-500",
+      tone: "amber" as const,
+      icon: UtilizationGaugeIcon,
 
     },
 
@@ -904,50 +914,22 @@ function Overview({
 
       <div
         className="
-          grid gap-4
+          grid grid-cols-1 gap-3
           sm:grid-cols-2
-          xl:grid-cols-4
+          lg:grid-cols-4
         "
       >
 
         {cards.map((card) => (
 
-          <div
+          <GitHubKpiCard
             key={card.label}
-            className={`
-              ${panel}
-              border-l-4
-              transition-shadow
-              duration-200
-              hover:shadow-md
-              ${card.accent}
-            `}
-          >
-
-            <p
-              className="
-                text-xs font-medium
-                text-slate-600
-              "
-            >
-              {card.label}
-            </p>
-
-            <p
-              className="
-                my-2 text-3xl
-                font-bold tracking-tight
-                tabular-nums
-              "
-            >
-              {card.value}
-            </p>
-
-            <p className="text-xs text-slate-500">
-              {card.description}
-            </p>
-
-          </div>
+            label={card.label}
+            value={card.value}
+            description={card.description}
+            tone={card.tone}
+            icon={card.icon}
+          />
 
         ))}
 

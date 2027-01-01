@@ -1,3 +1,9 @@
+import {
+  isAzureSsoProduction,
+  getAzureApiBaseUrl,
+  hasVerifiedAzureAdmin,
+  invalidateAzureAdministrator,
+} from "./azureSso";
 import axios from "axios";
 
 import type {
@@ -162,6 +168,12 @@ function invalidResponseError(): ApiClientError {
    ============================================================ */
 
 function resolveApiBaseUrl(): string {
+
+  if (isAzureSsoProduction()) {
+    return getAzureApiBaseUrl();
+  }
+
+
   if (isPreviewEnabled()) {
     return PREVIEW_API_BASE_URL;
   }
@@ -267,7 +279,7 @@ function getApiInstance(
 
     timeout: REQUEST_TIMEOUT_MS,
 
-    withCredentials: false,
+    withCredentials: isAzureSsoProduction(),
 
     allowAbsoluteUrls: false,
 
@@ -286,6 +298,43 @@ function getApiInstance(
     validateStatus: (status) =>
       status >= 200 && status < 300,
   });
+
+  if (isAzureSsoProduction()) {
+
+    apiInstance.interceptors.response.use(
+
+      (response) => {
+
+        const contentType = String(
+          response.headers["content-type"] ?? "",
+        ).toLowerCase();
+
+        if (contentType.includes("text/html")) {
+
+          invalidateAzureAdministrator();
+
+          throw authorizationError();
+        }
+
+        return response;
+      },
+
+      (error: unknown) => {
+
+        if (
+          axios.isAxiosError(error) &&
+          error.response?.status === 401
+        ) {
+          invalidateAzureAdministrator();
+        }
+
+        return Promise.reject(error);
+      },
+
+    );
+
+  }
+
 
   currentBaseUrl = baseUrl;
 
@@ -674,6 +723,23 @@ async function resolveAuthorizationHeaders(
   endpoint: string,
   requireAuthentication = false,
 ): Promise<Record<string, string>> {
+
+  if (isAzureSsoProduction()) {
+
+    if (
+      baseUrl !== getAzureApiBaseUrl() ||
+      !hasVerifiedAzureAdmin()
+    ) {
+      throw authorizationError();
+    }
+
+    // Azure App Service authenticates the same-origin
+    // request using its managed session cookie.
+
+    return {};
+  }
+
+
   if (isPreviewEnabled()) {
     if (baseUrl !== PREVIEW_API_BASE_URL) {
       throw configurationError();
@@ -986,5 +1052,11 @@ export const apiClient = Object.freeze({
 
    ============================================================ */
 export function hasAccessTokenProvider() {
+
+  if (isAzureSsoProduction()) {
+    return hasVerifiedAzureAdmin();
+  }
+
+
   return typeof accessTokenProvider === "function"
 }

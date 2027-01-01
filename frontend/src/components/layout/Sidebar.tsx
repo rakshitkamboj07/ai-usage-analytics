@@ -769,11 +769,15 @@ export default function Sidebar({
   const githubSurfacesRoute =
     "/github-copilot/app-surface-usage";
 
+  const githubLicenseUtilizationRoute =
+    "/github-copilot/license-utilization";
+
   const activePlatformId =
     location.pathname === GH_ROUTE ||
     location.pathname === githubAdoptionRoute ||
     location.pathname === githubUsersRoute ||
-    location.pathname === githubSurfacesRoute
+    location.pathname === githubSurfacesRoute ||
+    location.pathname === githubLicenseUtilizationRoute
       ? "github-copilot"
       : activePage?.platformId ?? null;
 
@@ -1258,7 +1262,8 @@ export default function Sidebar({
                                 item.sectionId === "overview" ||
                                 item.sectionId === "adoption-engagement" ||
                   item.sectionId === "users-departments" ||
-                  item.sectionId === "application-surface-usage"
+                  item.sectionId === "application-surface-usage" ||
+                  item.sectionId === "license-utilization"
                               ) ? (
                                 <NavLink
                                   key={item.id}
@@ -1269,7 +1274,9 @@ export default function Sidebar({
                       ? githubUsersRoute
                       : item.sectionId === "application-surface-usage"
                         ? githubSurfacesRoute
-                        : githubAdoptionRoute
+                        : item.sectionId === "license-utilization"
+                          ? githubLicenseUtilizationRoute
+                          : githubAdoptionRoute
                                   }
                                   end
                                   title={item.label}
@@ -1303,7 +1310,9 @@ export default function Sidebar({
                       ? githubUsersRoute
                       : item.sectionId === "application-surface-usage"
                         ? githubSurfacesRoute
-                        : githubAdoptionRoute
+                        : item.sectionId === "license-utilization"
+                          ? githubLicenseUtilizationRoute
+                          : githubAdoptionRoute
                                   ) && (
                                     <span
                                       aria-hidden="true"

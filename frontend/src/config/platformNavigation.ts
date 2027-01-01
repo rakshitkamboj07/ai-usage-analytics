@@ -981,11 +981,14 @@ const GITHUB_COPILOT: AIPlatformNavigation = {
        05 - License Utilization
        -------------------------------------------------------- */
 
-    developmentPage(
-      "github-copilot",
-      "license-utilization",
-      "Review assigned GitHub Copilot licenses, seat activity and utilization trends.",
-    ),
+    {
+      ...developmentPage(
+        "github-copilot",
+        "license-utilization",
+        "Review assigned GitHub Copilot licenses, developer engagement, inactivity and upcoming cancellations.",
+      ),
+      label: "License Utilization",
+    },
 
     /* --------------------------------------------------------
        06 - Seat Optimization

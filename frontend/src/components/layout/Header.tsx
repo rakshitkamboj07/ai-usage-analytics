@@ -122,6 +122,9 @@ export default function Header({
     previewMode === "admin" &&
     adminPreviewAvailable;
 
+  // Hide the preview mode selector in the header.
+  const displayPreviewSelector = false;
+
   const showPreviewSwitch =
     import.meta.env.DEV &&
     Boolean(onEndSession) &&
@@ -132,7 +135,9 @@ export default function Header({
   );
 
   const pageTitle =
-    location.pathname === "/github-copilot/app-surface-usage"
+    location.pathname === "/github-copilot/license-utilization"
+      ? "License Utilization"
+      : location.pathname === "/github-copilot/app-surface-usage"
       ? "App & Surface Usage"
       : location.pathname === "/github-copilot/users-activity"
       ? "Users & Activity"
@@ -450,6 +455,7 @@ export default function Header({
         {/* Preview Mode Selector */}
 
         {showPreviewSwitch ? (
+          displayPreviewSelector ? (
 
           <div
             className={`
@@ -535,6 +541,7 @@ export default function Header({
 
           </div>
 
+                  ) : null
         ) : (
 
           <button

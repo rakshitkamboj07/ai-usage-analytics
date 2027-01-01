@@ -1,3 +1,5 @@
+import { GitHubKpiCard } from "./GitHubKpiCard";
+import { Layers as KpiIcon0, Monitor as KpiIcon1, Activity as KpiIcon2, CheckCircle2 as KpiIcon3 } from "lucide-react";
 import {
   useMemo,
   useState,
@@ -2415,6 +2417,37 @@ export default function GitHubFeatureAnalytics({
 
   return (
     <div className="min-w-0 space-y-5">
+      <section aria-label="Feature summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <GitHubKpiCard
+          label="Features"
+          value={formatCompact(new Set(features.map(row => row.rawName)).size)}
+          description="Distinct reported names"
+          icon={KpiIcon0}
+          tone="blue"
+        />
+        <GitHubKpiCard
+          label="IDEs"
+          value={formatCompact(new Set(ides.map(row => row.rawName)).size)}
+          description="Reported environments"
+          icon={KpiIcon1}
+          tone="teal"
+        />
+        <GitHubKpiCard
+          label="Interactions"
+          value={formatCompact(sumKpiValues(features.map(row => row.interactions)))}
+          description="Reported feature totals"
+          icon={KpiIcon2}
+          tone="purple"
+        />
+        <GitHubKpiCard
+          label="Acceptances"
+          value={formatCompact(sumKpiValues(features.map(row => row.accepted)))}
+          description="Reported feature totals"
+          icon={KpiIcon3}
+          tone="amber"
+        />
+      </section>
+
       {/* Development Environment Analytics */}
 
       <DevelopmentEnvironments
@@ -2461,4 +2494,21 @@ export default function GitHubFeatureAnalytics({
       />
     </div>
   );
+}
+
+
+function sumKpiValues(
+  values: (number | null)[],
+): number | null {
+
+  const reported = values.filter(
+    (value): value is number => value !== null,
+  );
+
+  return reported.length
+    ? reported.reduce(
+        (sum, value) => sum + value,
+        0,
+      )
+    : null;
 }

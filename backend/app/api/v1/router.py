@@ -61,6 +61,40 @@ router = APIRouter()
 
 
 # ============================================================
+# Azure App Service Administrator Authorization
+# ============================================================
+#
+# Apply administrator authorization before registering
+# application endpoints in Azure SSO environments.
+#
+# Existing development authentication remains independent.
+# Existing endpoint-specific privacy controls are preserved.
+#
+# ============================================================
+
+from app.core.config import settings as _azure_settings
+
+if _azure_settings.azure_sso_enabled:
+
+    from fastapi import Depends as _AzureDepends
+
+    from app.core.azure_admin import (
+
+        require_azure_admin as _azure_admin_guard,
+
+    )
+
+    router.dependencies.insert(
+
+        0,
+
+        _AzureDepends(_azure_admin_guard),
+
+    )
+
+
+
+# ============================================================
 # SECTION 02 - Privacy Release Approval
 # ============================================================
 
@@ -303,6 +337,11 @@ from app.api.v1.github_copilot_surfaces import (
 )
 
 
+from app.api.v1.github_copilot_license_utilization import (
+    build_github_copilot_license_utilization_router,
+)
+
+
 router.include_router(
 
     build_github_copilot_router(
@@ -340,6 +379,24 @@ router.include_router(
 router.include_router(
 
     build_github_copilot_surfaces_router(
+        require_analytics_admin,
+    ),
+
+    dependencies=[
+        Depends(require_privacy_release_approval),
+    ],
+
+)
+
+
+# ============================================================
+# GitHub Copilot - License Utilization
+# Existing administrator authorization requirements
+# ============================================================
+
+router.include_router(
+
+    build_github_copilot_license_utilization_router(
         require_analytics_admin,
     ),
 

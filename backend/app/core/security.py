@@ -304,6 +304,75 @@ def get_current_claims(
     )
 
 
+
+# ============================================================
+# Azure App Service Authentication Integration
+# ============================================================
+#
+# The existing local and bearer authentication implementation
+# remains available outside Azure SSO deployments.
+#
+# Azure authentication requires a verified administrator
+# identity supplied through the existing Easy Auth guard.
+#
+# Existing authorization dependencies continue receiving
+# tenant, object identifier and administrator role claims.
+#
+# ============================================================
+
+from app.core.config import settings as _sso_settings
+
+
+if _sso_settings.azure_sso_enabled:
+
+    from fastapi import Depends as _SsoDepends
+
+    from app.core.azure_admin import (
+
+        require_azure_admin as _sso_admin,
+
+    )
+
+    from app.core.azure_identity import (
+
+        AzureIdentity as _SsoIdentity,
+
+    )
+
+
+    def _azure_verified_claims(
+
+        identity: _SsoIdentity = _SsoDepends(
+            _sso_admin
+        ),
+
+    ) -> dict[str, object]:
+
+        return {
+
+            "tid": str(
+                identity.tenant_id
+            ),
+
+            "oid": str(
+                identity.object_id
+            ),
+
+            "roles": sorted(
+                identity.roles
+            ),
+
+        }
+
+
+    # Select the verified Azure identity provider before
+    # downstream FastAPI dependencies are registered.
+
+    get_current_claims = _azure_verified_claims
+
+
+
+
 def require_analytics_reader(
     claims: dict[str, Any] = Depends(
         get_current_claims

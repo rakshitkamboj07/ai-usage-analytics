@@ -1,4 +1,8 @@
 import {
+  GitHubKpiCard,
+} from "./components/GitHubKpiCard";
+
+import {
   useQuery,
 } from "@tanstack/react-query";
 
@@ -2765,38 +2769,47 @@ export default function GitHubAdoptionEngagement() {
           SECTION 23 - Primary KPI Cards
           ====================================================== */}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-        <KpiCard
-          title="Monthly Active Developers"
-          value={formatNumber(kpis.monthly_active_users)}
-          description="Latest reported monthly activity"
+      <section
+        aria-label="Developer adoption metrics"
+        className="
+          grid grid-cols-1 gap-3
+          sm:grid-cols-2 lg:grid-cols-4
+        "
+      >
+        <GitHubKpiCard
+          label="Monthly Active Developers"
+          value={formatNumber(
+            kpis.monthly_active_users,
+          )}
+          description="Latest monthly activity"
           icon={Users}
-          iconStyle="bg-blue-50 text-blue-600"
+          tone="blue"
         />
 
-        <KpiCard
-          title="Daily Active Developers"
-          value={formatNumber(kpis.daily_active_users)}
+        <GitHubKpiCard
+          label="Daily Active Developers"
+          value={formatNumber(
+            kpis.daily_active_users,
+          )}
           description={`As of ${formatDate(
             quality.latest_observation_date,
           )}`}
           icon={Activity}
-          iconStyle="bg-teal-50 text-teal-600"
+          tone="teal"
         />
 
-        <KpiCard
-          title="Average Daily Activity"
+        <GitHubKpiCard
+          label="Average Daily Activity"
           value={formatNumber(
             engagement.average_daily_active_users,
           )}
-          description="Average developers per reported day"
+          description="Developers per reported day"
           icon={TrendingUp}
-          iconStyle="bg-violet-50 text-violet-600"
+          tone="purple"
         />
 
-        <KpiCard
-          title="Peak Daily Activity"
+        <GitHubKpiCard
+          label="Peak Daily Activity"
           value={formatNumber(
             engagement.peak_daily_active_users,
           )}
@@ -2804,9 +2817,8 @@ export default function GitHubAdoptionEngagement() {
             engagement.peak_activity_date,
           )}
           icon={Zap}
-          iconStyle="bg-amber-50 text-amber-600"
+          tone="amber"
         />
-
       </section>
 
       {/* ======================================================

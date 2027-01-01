@@ -308,6 +308,52 @@ async def lifespan(app: FastAPI):
             "Live analytics release is not approved."
         )
 
+    global _grant
+
+    from contextlib import closing
+
+    # Automatic administrator authentication is restricted
+    # to approved local Windows development environments.
+
+    if (
+
+        settings.ENVIRONMENT != "development"
+
+        or HOST != "127.0.0.1"
+
+        or os.name != "nt"
+
+        or not admin_overview_preview_approved()
+
+    ):
+
+        raise RuntimeError(
+            "Local administrator authentication is unavailable."
+        )
+
+    try:
+
+        from keyring.backends.Windows import WinVaultKeyring
+
+        vault = WinVaultKeyring()
+
+        password = vault.get_password(
+            "AIUsagePulse.LocalAdmin",
+            "admin",
+        )
+
+    except Exception:
+
+        raise RuntimeError(
+            "Windows administrator credential unavailable."
+        ) from None
+
+    if not password:
+
+        raise RuntimeError(
+            "Administrator credential setup is required."
+        )
+
     session = create_preview_session()
 
     app.state.preview_session = session
@@ -315,6 +361,20 @@ async def lifespan(app: FastAPI):
     folder = None
     cleanup = None
     try:
+        try:
+
+            with closing(get_db()) as dependency:
+
+                issued = _authenticate_admin(
+                    password,
+                    session,
+                    next(dependency),
+                )
+
+        finally:
+
+            del password
+
         if generation_approved():
             folder = TemporaryDirectory(prefix="AIUsagePulse-", ignore_cleanup_errors=True)
             directory = Path(folder.name).resolve()
@@ -378,15 +438,44 @@ async def lifespan(app: FastAPI):
             "Report recommendations: disabled"
         )
 
-        print(
-            f"Session token: {session.token}\n"
-        )
+        if os.name == "nt":
+
+            with open(
+                "CONOUT$",
+                "w",
+            ) as console_output:
+
+                print(
+                    f"Session token: {issued['token']}\n",
+                    file=console_output,
+                    flush=True,
+                )
+
+        else:
+
+            print(
+                f"Session token: {issued['token']}\n",
+                flush=True,
+            )
+
+        del issued
 
         yield
 
     finally:
 
         app.state.preview_session = None
+
+        with _grant_lock:
+
+            if (
+                _grant is not None
+                and _grant[0] is session
+            ):
+
+                previous, _grant = _grant, None
+
+                previous[3].close()
         app.state.local_exports = None
         if cleanup is not None:
             cleanup.cancel()
@@ -615,102 +704,52 @@ def _valid_preview_bearer(
     supplied,
 ):
 
-    route = request.scope["route"].path
+    # Every local analytics endpoint requires
+    # a verified administrator session.
 
-    protected = (
+    if (
+        not admin_overview_preview_approved()
+        or session.is_expired()
+    ):
 
-        # GitHub Copilot analytics require a verified
-        # administrator grant.
-
-        request.scope["path"].startswith(
-            "/api/v1/github-copilot/"
-        )
-
-        or
-
-
-
-        # Validate the actual incoming employee endpoint.
-        request.scope["path"].startswith("/api/v1/cost-centres/departments/")
-
-        or
-
-        route.startswith(
-            (
-                "/api/v1/admin/",
-                "/api/v1/report-exports/",
-            )
-        )
-
-        or route.startswith(
-            "/api/v1/cost-centres/departments/"
-        )
-
-        or route == "/api/v1/copilot-studio/members"
-        or route == "/api/v1/preview-admin/logout"
-    )
-
-    # GitHub Copilot surface administrator access.
-    protected = protected or (
-        request.scope["path"] == "/api/v1/github-copilot/surfaces"
-    )
-
-    if not protected:
-
-        return secrets.compare_digest(
-            supplied.encode(),
-            session.token.encode(),
-        )
+        return False
 
     with _grant_lock:
 
         grant = _grant
 
-        valid = (
+        if (
 
-            grant is not None
+            grant is None
 
-            and grant[0] is session
+            or grant[0] is not session
 
-            and time.monotonic() < grant[2]
+            or time.monotonic() >= grant[2]
 
-            and secrets.compare_digest(
+            or not secrets.compare_digest(
                 supplied.encode(),
                 grant[1].encode(),
             )
-        )
 
-    if (
-        not valid
-        or not admin_overview_preview_approved()
-    ):
+        ):
 
-        raise HTTPException(
-            status_code=403,
-            detail="Administrator verification required.",
-        )
+            return False
 
+        # Preserve administrator-scoped employee caching.
 
-    # Provide the cache only after administrator verification.
-
-    if request.scope["path"].startswith(
-        "/api/v1/cost-centres/departments/"
-    ):
-
-        with _grant_lock:
-
-            if (
-                grant is None
-                or grant is not _grant
-                or time.monotonic() >= grant[2]
-            ):
-
-                raise HTTPException(
-                    status_code=403,
-                    detail="Administrator verification required.",
-                )
+        if request.scope["path"].startswith(
+            "/api/v1/cost-centres/departments/"
+        ):
 
             request.state.employee_cache = grant[3]
+
+        # Expose only the verified expiration deadline
+        # to the current request.
+
+        request.state.admin_deadline = min(
+            grant[2],
+            session.expires_at,
+        )
 
     return True
 
@@ -872,81 +911,47 @@ def _authenticate_admin(
 # ============================================================
 
 @app.post(
-    "/api/v1/preview-admin/login",
+    "/api/v1/preview-admin/session",
     dependencies=[
         Depends(require_preview_access)
     ],
 )
-async def preview_admin_login(
+def preview_admin_session(
     request: Request,
-    db: Session = Depends(get_db),
 ):
 
-    if not admin_overview_preview_approved():
+    from fastapi.responses import JSONResponse
+
+    seconds = int(
+        request.state.admin_deadline
+        - time.monotonic()
+    )
+
+    if seconds < 1:
 
         raise HTTPException(
-            403,
-            "Admin preview disabled.",
+            status_code=401,
+            detail="Administrator session expired.",
         )
 
-    if (
-        request.headers.get(
-            "content-type",
-            "",
-        ).split(";")[0]
-        != "application/json"
-    ):
+    return JSONResponse(
 
-        raise HTTPException(
-            415,
-            "JSON required.",
-        )
+        {
 
-    import json
+            "role": "admin",
 
-    raw = bytearray()
+            "expires_in": seconds,
 
-    async for chunk in request.stream():
+        },
 
-        if len(raw) + len(chunk) > 2048:
+        headers={
 
-            raise HTTPException(
-                413,
-                "Request too large.",
-            )
+            "Cache-Control": "private, no-store",
 
-        raw.extend(chunk)
+            "Pragma": "no-cache",
 
-    try:
+        },
 
-        password = json.loads(raw)["password"]
-
-        if (
-            not isinstance(password, str)
-            or not 1 <= len(password) <= 128
-        ):
-
-            raise ValueError()
-
-        password.encode("utf-8")
-
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        RecursionError,
-    ):
-
-        raise HTTPException(
-            400,
-            "Invalid input.",
-        ) from None
-
-    return await run_in_threadpool(
-        _authenticate_admin,
-        password,
-        request.app.state.preview_session,
-        db,
     )
 
 
@@ -1841,6 +1846,11 @@ from app.api.v1.github_copilot_surfaces import (
 )
 
 
+from app.api.v1.github_copilot_license_utilization import (
+    build_github_copilot_license_utilization_router,
+)
+
+
 app.include_router(
 
     build_github_copilot_router(
@@ -1874,6 +1884,22 @@ app.include_router(
 app.include_router(
 
     build_github_copilot_surfaces_router(
+        require_admin_overview_preview_access,
+    ),
+
+    prefix="/api/v1",
+
+)
+
+
+# ============================================================
+# GitHub Copilot - License Utilization
+# Existing administrator authorization requirements
+# ============================================================
+
+app.include_router(
+
+    build_github_copilot_license_utilization_router(
         require_admin_overview_preview_access,
     ),
 

@@ -11,6 +11,13 @@ from pydantic_settings import (
 )
 
 
+
+from typing import Literal as _AuthChoice
+from pydantic import (
+    Field as _AuthField,
+    model_validator as _auth_validator,
+)
+
 class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
@@ -726,6 +733,231 @@ class Settings(BaseSettings):
                 )
 
         return self
+
+
+    # ========================================================
+    # Authentication Mode Configuration
+    # ========================================================
+
+    # Development uses the existing local administrator
+    # session token.
+    #
+    # Production and staging use Azure App Service
+    # authentication through Microsoft Entra ID.
+
+    AUTH_MODE: _AuthChoice[
+        "local",
+        "azure_sso",
+    ] = _AuthField(
+
+        default_factory=lambda data: (
+
+            "local"
+
+            if data.get("ENVIRONMENT") == "development"
+
+            else "azure_sso"
+
+        ),
+
+        description=(
+            "Authentication provider selected for "
+            "the current deployment environment."
+        ),
+
+    )
+
+
+    # ========================================================
+    # Microsoft Entra SSO Configuration
+    # ========================================================
+
+    # Application registration configured in Azure App Service.
+    # This is an application identifier, not a client secret.
+
+    SSO_CLIENT_ID: str | None = None
+
+
+    # ========================================================
+    # Authentication Environment Validation
+    # ========================================================
+
+    @_auth_validator(mode="after")
+    def validate_deployment_auth(self):
+
+        import os
+
+        from uuid import UUID
+
+
+        # Detect Azure App Service hosting.
+
+        hosted = any(
+
+            os.getenv(key)
+
+            for key in (
+
+                "WEBSITE_SITE_NAME",
+
+                "WEBSITE_INSTANCE_ID",
+
+                "WEBSITE_HOSTNAME",
+
+            )
+
+        )
+
+
+        # ----------------------------------------------------
+        # Local development authentication
+        # ----------------------------------------------------
+
+        if self.ENVIRONMENT == "development":
+
+            if hosted:
+
+                raise ValueError(
+                    "Development authentication cannot run "
+                    "inside Azure App Service."
+                )
+
+            if self.AUTH_MODE != "local":
+
+                raise ValueError(
+                    "Development requires local authentication."
+                )
+
+            return self
+
+
+        # ----------------------------------------------------
+        # Block local authentication outside development
+        # ----------------------------------------------------
+
+        if self.AUTH_MODE != "azure_sso":
+
+            raise ValueError(
+                "Local authentication is restricted "
+                "to development."
+            )
+
+
+        # ----------------------------------------------------
+        # Isolated automated test configuration
+        # ----------------------------------------------------
+
+        if (
+
+            self.ENVIRONMENT in ("test", "testing")
+
+            and not hosted
+
+        ):
+
+            return self
+
+
+        # ----------------------------------------------------
+        # Production and staging authentication
+        # ----------------------------------------------------
+
+        if self.ENVIRONMENT not in (
+
+            "production",
+
+            "staging",
+
+        ):
+
+            raise ValueError(
+                "Unsupported authentication environment."
+            )
+
+
+        # ----------------------------------------------------
+        # Validate Microsoft Entra identifiers
+        # ----------------------------------------------------
+
+        for key in (
+
+            "AUTH_TENANT_ID",
+
+            "SSO_CLIENT_ID",
+
+        ):
+
+            try:
+
+                value = str(
+                    getattr(self, key, "")
+                )
+
+                parsed = UUID(value)
+
+                if (
+
+                    not parsed.int
+
+                    or str(parsed) != value.lower()
+
+                ):
+
+                    raise ValueError
+
+            except ValueError:
+
+                raise ValueError(
+                    f"{key} must be a valid nonzero GUID."
+                ) from None
+
+
+        # ----------------------------------------------------
+        # Require the approved administrator application role
+        # ----------------------------------------------------
+
+        if self.AUTH_ADMIN_ROLE != "Analytics.Admin":
+
+            raise ValueError(
+                "Azure SSO requires the Analytics.Admin role."
+            )
+
+        return self
+
+
+    # ========================================================
+    # Authentication Mode Helpers
+    # ========================================================
+
+    @property
+    def local_auth_enabled(self) -> bool:
+
+        return (
+
+            self.ENVIRONMENT == "development"
+
+            and self.AUTH_MODE == "local"
+
+        )
+
+
+    @property
+    def azure_sso_enabled(self) -> bool:
+
+        return (
+
+            self.ENVIRONMENT in (
+
+                "production",
+
+                "staging",
+
+            )
+
+            and self.AUTH_MODE == "azure_sso"
+
+        )
+
 
 
 settings = Settings()

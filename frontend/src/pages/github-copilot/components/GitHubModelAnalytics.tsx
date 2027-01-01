@@ -1,3 +1,5 @@
+import { GitHubKpiCard } from "./GitHubKpiCard";
+import { Bot as KpiIcon0, Activity as KpiIcon1, ArrowUpRight as KpiIcon2, ArrowDownLeft as KpiIcon3 } from "lucide-react";
 import {
   useMemo,
   useState,
@@ -2337,6 +2339,37 @@ export default function GitHubModelAnalytics({
 
   return (
     <div className="min-w-0 space-y-5">
+      <section aria-label="Model summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <GitHubKpiCard
+          label="AI Models"
+          value={formatCompact(new Set(models.map(row => row.model)).size)}
+          description="Distinct reported names"
+          icon={KpiIcon0}
+          tone="blue"
+        />
+        <GitHubKpiCard
+          label="Requests"
+          value={formatCompact(sumKpiValues(models.map(row => row.requests)))}
+          description="Reported model totals"
+          icon={KpiIcon1}
+          tone="teal"
+        />
+        <GitHubKpiCard
+          label="Prompt Tokens"
+          value={formatCompact(sumKpiValues(models.map(row => row.promptTokens)))}
+          description="Reported model totals"
+          icon={KpiIcon2}
+          tone="purple"
+        />
+        <GitHubKpiCard
+          label="Output Tokens"
+          value={formatCompact(sumKpiValues(models.map(row => row.outputTokens)))}
+          description="Reported model totals"
+          icon={KpiIcon3}
+          tone="amber"
+        />
+      </section>
+
       {/* Model Consumption and Selection */}
 
       <div
@@ -2373,4 +2406,21 @@ export default function GitHubModelAnalytics({
       />
     </div>
   );
+}
+
+
+function sumKpiValues(
+  values: (number | null)[],
+): number | null {
+
+  const reported = values.filter(
+    (value): value is number => value !== null,
+  );
+
+  return reported.length
+    ? reported.reduce(
+        (sum, value) => sum + value,
+        0,
+      )
+    : null;
 }

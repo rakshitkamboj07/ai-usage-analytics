@@ -1,3 +1,10 @@
+import {
+  isAzureSsoProduction,
+  hasVerifiedAzureAdmin,
+  verifyAzureAdministrator,
+  clearAzureAdministrator,
+  subscribeAzureInvalidation,
+} from "../services/azureSso";
 import { GH_ROUTE } from "../pages/admin/AdminIntegration";
 import {
   lazy,
@@ -59,7 +66,8 @@ import {
   isReportPreviewEnabled,
   isReportGenerationEnabled,
   hasActivePreviewSession,
-  startPreviewSession,
+  startDirectAdminSession,
+  hasAdminGrant,
   clearPreviewSession,
 } from "../services/previewSession";
 
@@ -83,6 +91,12 @@ const GitHubCopilotUsers = lazy(
 const GitHubCopilotSurfaces = lazy(
   () => import(
     "../pages/github-copilot/GitHubCopilotSurfaces"
+  ),
+);
+
+const GitHubLicenseUtilization = lazy(
+  () => import(
+    "../pages/github-copilot/GitHubLicenseUtilization"
   ),
 );
 
@@ -289,7 +303,7 @@ function PreviewUnavailable() {
 function PreviewSessionScreen({
   onConnect,
 }: {
-  readonly onConnect: (token: string) => void;
+  readonly onConnect: (token: string, signal: AbortSignal) => Promise<void>;
 }) {
   const tokenInputRef =
     useRef<HTMLInputElement>(null);
@@ -297,28 +311,105 @@ function PreviewSessionScreen({
   const [error, setError] =
     useState<string | null>(null);
 
-  function handleSubmit(
+  const pending =
+    useRef<AbortController | null>(null);
+
+  const [busy, setBusy] =
+    useState(false);
+
+
+  /* ----------------------------------------------------------
+     Cancel Pending Authentication on Unmount
+     ---------------------------------------------------------- */
+
+  useEffect(() => {
+
+    return () => {
+
+      pending.current?.abort();
+
+    };
+
+  }, []);
+
+
+  /* ----------------------------------------------------------
+     Verify Administrator Session Token
+     ---------------------------------------------------------- */
+
+  async function handleSubmit(
+
     event: FormEvent<HTMLFormElement>,
+
   ) {
+
     event.preventDefault();
 
     const input = tokenInputRef.current;
 
-    if (!input) {
+    if (
+
+      !input ||
+
+      pending.current
+
+    ) {
+
       return;
+
     }
+
+    const controller =
+      new AbortController();
+
+    pending.current = controller;
+
+    setBusy(true);
+
+    setError(null);
+
+    const token = input.value;
+
+    input.value = "";
 
     try {
-      setError(null);
 
-      onConnect(input.value);
-    } catch {
-      setError(
-        "Invalid session token. Copy the current token from the local backend terminal.",
+      await onConnect(
+
+        token,
+
+        controller.signal,
+
       );
+
+    } catch (error) {
+
+      if (!controller.signal.aborted) {
+
+        setError(
+
+          error instanceof TypeError
+
+            ? "Cannot reach the local backend. Check that it is running."
+
+            : "Session verification failed. Check your token and administrator access.",
+
+        );
+
+      }
+
     } finally {
-      input.value = "";
+
+      pending.current = null;
+
+      if (!controller.signal.aborted) {
+
+        setBusy(false);
+
+      }
+
     }
+
   }
 
   return (
@@ -382,6 +473,7 @@ function PreviewSessionScreen({
             <input
               id="preview-token"
               ref={tokenInputRef}
+              readOnly={busy}
               type="password"
               autoComplete="off"
               spellCheck={false}
@@ -409,6 +501,8 @@ function PreviewSessionScreen({
 
           <button
             type="submit"
+            disabled={busy}
+            aria-busy={busy}
             className="
               w-full rounded-lg bg-teal-700
               px-4 py-3 text-sm font-semibold
@@ -488,9 +582,13 @@ function ApplicationRoutes({
      ---------------------------------------------------------- */
 
   const previewAccessEnabled =
-    previewMode &&
+    (!previewMode &&
+      hasVerifiedAzureAdmin(cacheScope)) ||
+    (
+      previewMode &&
     cacheScope !== null &&
-    hasActivePreviewSession(cacheScope);
+    hasActivePreviewSession(cacheScope)
+    );
 
   /* ----------------------------------------------------------
      Department Adoption Preview
@@ -507,9 +605,17 @@ function ApplicationRoutes({
   const selectedMode =
     usePreviewMode(cacheScope);
 
+  
   const adminPreview =
     previewAccessEnabled &&
-    selectedMode === "admin";
+    (
+      selectedMode === "admin" ||
+      (
+        !previewMode &&
+        hasVerifiedAzureAdmin(cacheScope)
+      )
+    );
+
 
   /* ----------------------------------------------------------
      Report Export Preview
@@ -588,6 +694,17 @@ function ApplicationRoutes({
             }
           />
 
+          {/* GitHub Copilot - License Utilization */}
+
+          <Route
+            path="/github-copilot/license-utilization"
+            element={
+              <LazyPage>
+                <GitHubLicenseUtilization />
+              </LazyPage>
+            }
+          />
+
           {/* GitHub Copilot - Overview */}
 
           <Route
@@ -646,8 +763,7 @@ function ApplicationRoutes({
                         canViewCosts:
                           false,
 
-                        isAdmin:
-                          false,
+                        isAdmin: !previewMode && hasVerifiedAzureAdmin(cacheScope),
 
                         allowDepartmentAdoptionPreview:
                           false,
@@ -676,8 +792,7 @@ function ApplicationRoutes({
                         canViewCosts:
                           false,
 
-                        isAdmin:
-                          false,
+                        isAdmin: !previewMode && hasVerifiedAzureAdmin(cacheScope),
 
                         canViewDepartmentLicenseDetail:
                           false,
@@ -728,8 +843,7 @@ function ApplicationRoutes({
                         canViewCosts:
                           false,
 
-                        isAdmin:
-                          false,
+                        isAdmin: !previewMode && hasVerifiedAzureAdmin(cacheScope),
 
                         canViewDepartmentLicenseDetail:
                           false,
@@ -764,8 +878,7 @@ function ApplicationRoutes({
                         canViewCosts:
                           false,
 
-                        isAdmin:
-                          false,
+                        isAdmin: !previewMode && hasVerifiedAzureAdmin(cacheScope),
 
                         canViewDepartmentLicenseDetail:
                           false,
@@ -943,7 +1056,7 @@ function ApplicationRoutes({
                         key={cacheScope ?? "disabled"}
                         enabled={previewAccessEnabled}
                         cacheScope={cacheScope ?? "disabled"}
-                        isAdmin={false}
+                        isAdmin={!previewMode && hasVerifiedAzureAdmin(cacheScope)}
                         allowLocalPreview={
                           previewAccessEnabled
                         }
@@ -1041,18 +1154,85 @@ function LocalPreviewApplication() {
      Start Preview Session
      ---------------------------------------------------------- */
 
-  function handleConnect(token: string) {
+  async function handleConnect(
 
-    const scope =
-      startPreviewSession(token);
+    token: string,
 
-    void queryClient.cancelQueries();
+    signal: AbortSignal,
 
-    queryClient.clear();
+  ) {
 
-    resetPreviewMode();
+    /* --------------------------------------------------------
+       Verify Backend Administrator Session
+       -------------------------------------------------------- */
 
-    setCacheScope(scope);
+    const scope = await startDirectAdminSession(
+
+      token,
+
+      signal,
+
+    );
+
+    try {
+
+      /* ------------------------------------------------------
+         Require Active Session and Administrator Grant
+         ------------------------------------------------------ */
+
+      if (
+
+        signal.aborted ||
+
+        !hasActivePreviewSession(scope) ||
+
+        !hasAdminGrant(scope)
+
+      ) {
+
+        throw new Error(
+          "Administrator verification failed.",
+        );
+
+      }
+
+
+      /* ------------------------------------------------------
+         Remove Previous Session Query Data
+         ------------------------------------------------------ */
+
+      queryClient.clear();
+
+
+      /* ------------------------------------------------------
+         Open the Main Dashboard
+         ------------------------------------------------------ */
+
+      window.history.replaceState(
+
+        null,
+
+        "",
+
+        APP_ROUTES.DASHBOARD,
+
+      );
+
+
+      /* ------------------------------------------------------
+         Activate Verified Administrator Session
+         ------------------------------------------------------ */
+
+      setCacheScope(scope);
+
+    } catch (error) {
+
+      clearPreviewSession();
+
+      throw error;
+
+    }
+
   }
 
   /* ----------------------------------------------------------
@@ -1100,9 +1280,7 @@ function LocalPreviewApplication() {
     function verifySession() {
 
       if (
-        !hasActivePreviewSession(
-          activeScope,
-        )
+        !hasActivePreviewSession(activeScope) || !hasAdminGrant(activeScope)
       ) {
         endSession();
       }
@@ -1157,7 +1335,7 @@ function LocalPreviewApplication() {
 
   if (
     cacheScope === null ||
-    !hasActivePreviewSession(cacheScope)
+    !hasActivePreviewSession(cacheScope) || !hasAdminGrant(cacheScope)
   ) {
     return (
       <PreviewSessionScreen
@@ -1190,6 +1368,229 @@ function LocalPreviewApplication() {
    SECTION 13 - Main Application Entry Point
    ============================================================ */
 
+
+/* ============================================================
+   Azure App Service Production Application
+   ============================================================ */
+
+type AzureApplicationState =
+  | { status: "checking" }
+  | { status: "authorized"; cacheScope: string }
+  | { status: "unauthenticated" }
+  | { status: "forbidden" }
+  | { status: "unavailable" };
+
+function AzureProductionApplication() {
+
+  const queryClient = useQueryClient();
+
+  const [state, setState] =
+    useState<AzureApplicationState>({
+      status: "checking",
+    });
+
+  useEffect(() => {
+
+    const controller = new AbortController();
+
+    let mounted = true;
+
+    const timeout = window.setTimeout(() => {
+
+      controller.abort();
+
+      if (mounted) {
+
+        clearAzureAdministrator();
+
+        setState({
+          status: "unavailable",
+        });
+
+      }
+
+    }, 30000);
+
+    const unsubscribe =
+      subscribeAzureInvalidation(() => {
+
+        if (!mounted) {
+          return;
+        }
+
+        controller.abort();
+
+        window.clearTimeout(timeout);
+
+        void queryClient.cancelQueries();
+
+        queryClient.clear();
+
+        setState({
+          status: "unauthenticated",
+        });
+
+      });
+
+    async function authenticate() {
+
+      const result =
+        await verifyAzureAdministrator(
+          controller.signal,
+        );
+
+      if (
+        !mounted ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+
+      window.clearTimeout(timeout);
+
+      setState(result);
+    }
+
+    void authenticate();
+
+    function handlePageShow(
+      event: PageTransitionEvent,
+    ) {
+
+      if (event.persisted) {
+        window.location.reload();
+      }
+
+    }
+
+    window.addEventListener(
+      "pageshow",
+      handlePageShow,
+    );
+
+    return () => {
+
+      mounted = false;
+
+      controller.abort();
+
+      window.clearTimeout(timeout);
+
+      unsubscribe();
+
+      window.removeEventListener(
+        "pageshow",
+        handlePageShow,
+      );
+
+      clearAzureAdministrator();
+
+      void queryClient.cancelQueries();
+
+      queryClient.clear();
+    };
+
+  }, [queryClient]);
+
+  if (state.status === "authorized") {
+
+    return (
+      <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
+        <ApplicationRoutes
+          previewMode={false}
+          cacheScope={state.cacheScope}
+        />
+      </div>
+    );
+
+  }
+
+  const checking =
+    state.status === "checking";
+
+  const forbidden =
+    state.status === "forbidden";
+
+  const unauthenticated =
+    state.status === "unauthenticated";
+
+  return (
+    <main
+      className="
+        flex min-h-dvh items-center justify-center
+        bg-slate-50 px-6
+      "
+    >
+      <section
+        role="status"
+        aria-live="polite"
+        className="
+          w-full max-w-md rounded-2xl border
+          border-slate-200 bg-white p-8
+          text-center shadow-sm
+        "
+      >
+
+        <div className="mb-5 text-xs font-semibold uppercase tracking-widest text-teal-700">
+          AI Usage Pulse
+        </div>
+
+        {checking && (
+          <div
+            aria-hidden="true"
+            className="
+              mx-auto mb-5 h-8 w-8 animate-spin
+              rounded-full border-2 border-slate-200
+              border-t-teal-600
+            "
+          />
+        )}
+
+        <h1 className="text-xl font-semibold text-slate-900">
+          {checking
+            ? "Signing you in"
+            : forbidden
+              ? "Access denied"
+              : unauthenticated
+                ? "Session expired"
+                : "Unable to verify access"}
+        </h1>
+
+        <p className="mt-3 text-sm leading-6 text-slate-500">
+          {checking
+            ? "Verifying your Microsoft organization account."
+            : forbidden
+              ? "Your account does not have access to this dashboard. Contact your administrator."
+              : unauthenticated
+                ? "Sign in again using your Microsoft organization account."
+                : "The authentication service is temporarily unavailable. Please try again."}
+        </p>
+
+        {!checking && !forbidden && (
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="
+              mt-6 rounded-lg bg-teal-700
+              px-5 py-2.5 text-sm font-medium
+              text-white hover:bg-teal-800
+              focus-visible:outline-2
+              focus-visible:outline-offset-2
+              focus-visible:outline-teal-600
+            "
+          >
+            {unauthenticated
+              ? "Sign in again"
+              : "Try again"}
+          </button>
+        )}
+
+      </section>
+    </main>
+  );
+}
+
+
 export default function App() {
 
   /* ----------------------------------------------------------
@@ -1210,9 +1611,15 @@ export default function App() {
      Local Development Preview
      ---------------------------------------------------------- */
 
+  
+  if (isAzureSsoProduction()) {
+    return <AzureProductionApplication />;
+  }
+
   if (isPreviewEnabled()) {
     return <LocalPreviewApplication />;
   }
+
 
   /* ----------------------------------------------------------
      Standard Application

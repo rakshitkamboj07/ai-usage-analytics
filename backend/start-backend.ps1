@@ -58,6 +58,9 @@ def main():
         # Administration
         LOCAL_PREVIEW_ADMIN_OVERVIEW_APPROVED="true",
 
+        # Copilot Studio employee directory
+        COPILOT_STUDIO_MEMBERS_ENABLED="true",
+
         # Department analytics
         LOCAL_PREVIEW_DEPARTMENT_DETAIL_APPROVED="true",
         LOCAL_PREVIEW_DEPARTMENT_ADOPTION_APPROVED="true",

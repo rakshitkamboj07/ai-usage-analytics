@@ -1,4 +1,9 @@
 import {
+  GitHubKpiCard,
+  GitHubKpiSkeleton,
+} from "./components/GitHubKpiCard";
+
+import {
   useEffect,
   useRef,
 } from "react";
@@ -273,77 +278,7 @@ function SectionCard({
 // SECTION 04 - KPI Card
 // ============================================================
 
-interface KpiCardProps {
-  title: string;
-  value: string;
-  description: string;
-  icon: ReactNode;
-  accent: string;
-  iconColor: string;
-}
-
-function KpiCard({
-  title,
-  value,
-  description,
-  icon,
-  accent,
-  iconColor,
-}: KpiCardProps) {
-  return (
-    <div
-      className={`
-        rounded-2xl border border-slate-200
-        border-l-4 bg-white p-5 shadow-sm
-        ${accent}
-      `}
-    >
-      <div
-        className="
-          flex items-center
-          justify-between gap-3
-        "
-      >
-        <span
-          className="
-            text-xs font-medium text-slate-600
-          "
-        >
-          {title}
-        </span>
-
-        <div
-          className={`
-            flex h-9 w-9 shrink-0
-            items-center justify-center
-            rounded-xl ${iconColor}
-          `}
-        >
-          {icon}
-        </div>
-      </div>
-
-      <div
-        className="
-          mt-2 break-words text-3xl
-          font-bold tracking-tight
-          text-slate-900
-        "
-      >
-        {value}
-      </div>
-
-      <p
-        className="
-          mt-2 text-xs leading-5
-          text-slate-500
-        "
-      >
-        {description}
-      </p>
-    </div>
-  );
-}
+// KPI cards use the shared GitHubKpiCard component.
 
 // ============================================================
 // SECTION 05 - Activity Badge
@@ -448,20 +383,13 @@ function DashboardLoading() {
     >
       <div
         className="
-          grid grid-cols-1 gap-4
-          sm:grid-cols-2 xl:grid-cols-4
+          grid grid-cols-1 gap-3
+          sm:grid-cols-2 lg:grid-cols-4
         "
       >
         {Array.from({ length: 4 }).map(
           (_, index) => (
-            <div
-              key={index}
-              className="
-                h-36 animate-pulse
-                rounded-2xl border
-                border-slate-200 bg-white
-              "
-            />
+            <GitHubKpiSkeleton key={index} />
           ),
         )}
       </div>
@@ -2952,45 +2880,42 @@ export default function GitHubCopilotUsers() {
         <>
           <div
             className="
-              grid grid-cols-1 gap-4
-              sm:grid-cols-2 xl:grid-cols-4
+              grid grid-cols-1 gap-3
+              sm:grid-cols-2 lg:grid-cols-4
             "
           >
-            <KpiCard
-              title="Assigned Licenses"
+            <GitHubKpiCard
+              label="Assigned Licenses"
               value={formatNumber(
                 kpis.assigned_licenses,
               )}
-              description="Current GitHub Copilot seats"
-              icon={<Users size={19} />}
-              accent="border-l-blue-500"
-              iconColor="bg-blue-50 text-blue-600"
+              description="Current Copilot seats"
+              icon={Users}
+              tone="blue"
             />
 
-            <KpiCard
-              title="Active Developers"
+            <GitHubKpiCard
+              label="Active Developers"
               value={formatNumber(
                 kpis.active_assigned_developers,
               )}
-              description="Assigned developers with observed activity"
-              icon={<UserCheck size={19} />}
-              accent="border-l-teal-500"
-              iconColor="bg-teal-50 text-teal-600"
+              description="Assigned developers with activity"
+              icon={UserCheck}
+              tone="teal"
             />
 
-            <KpiCard
-              title="Observed Adoption"
+            <GitHubKpiCard
+              label="Observed Adoption"
               value={formatPercentage(
                 kpis.observed_adoption_percentage,
               )}
-              description="Active assigned developers / assigned seats"
-              icon={<TrendingUp size={19} />}
-              accent="border-l-violet-500"
-              iconColor="bg-violet-50 text-violet-600"
+              description="Active developers / assigned seats"
+              icon={TrendingUp}
+              tone="purple"
             />
 
-            <KpiCard
-              title="AI Credits Used"
+            <GitHubKpiCard
+              label="AI Credits Used"
               value={formatNumber(
                 kpis.total_ai_credits,
                 4,
@@ -2998,9 +2923,8 @@ export default function GitHubCopilotUsers() {
               description={`${formatNumber(
                 kpis.developers_with_credit_data,
               )} developers with credit data`}
-              icon={<Coins size={19} />}
-              accent="border-l-amber-500"
-              iconColor="bg-amber-50 text-amber-600"
+              icon={Coins}
+              tone="amber"
             />
           </div>
 

@@ -1,163 +1,208 @@
-import { hasAdminGrant, revokePreviewAdmin } from "./previewSession";
-import { useSyncExternalStore } from "react";
+import {
+  isAzureSsoProduction,
+  hasVerifiedAzureAdmin,
+} from "./azureSso";
+import {
+  useSyncExternalStore,
+} from "react";
 
 import {
-  isPreviewEnabled,
-  isAdminOverviewPreviewEnabled,
   hasActivePreviewSession,
+  hasAdminGrant,
+  isPreviewEnabled,
+  subscribePreviewSession,
 } from "./previewSession";
 
+
 /* ============================================================
-   AI Usage Pulse
-   Local Preview Mode Controller
+   SECTION 01 - Preview Mode Types
+
+   Administrator access is derived from the verified
+   backend session grant.
+
+   No independent administrator selection is stored.
    ============================================================ */
 
-export type PreviewMode = "admin" | "user";
+export type PreviewMode =
 
-type PreviewModeListener = () => void;
+  | "user"
 
-const listeners = new Set<PreviewModeListener>();
+  | "admin";
 
-let selectedMode: PreviewMode = "user";
 
-let selectedScope: string | null = null;
+type Scope =
+
+  | string
+
+  | null
+
+  | undefined;
+
 
 /* ============================================================
-   Preview availability
+   SECTION 02 - Verify Administrator Access
+
+   A valid administrator session requires an active
+   local session and a matching administrator grant.
    ============================================================ */
 
 export function canUseAdminPreview(
-  cacheScope: string | null,
+
+  scope: Scope = null,
+
 ): boolean {
+
+  if (isAzureSsoProduction()) {
+    return hasVerifiedAzureAdmin(scope);
+  }
+
+
+
   return (
-    import.meta.env.DEV &&
+
+    typeof scope === "string" &&
+
+    scope.length > 0 &&
+
     isPreviewEnabled() &&
-    isAdminOverviewPreviewEnabled() &&
-    cacheScope !== null &&
-    cacheScope.trim().length > 0 &&
-    cacheScope !== "disabled" &&
-    hasActivePreviewSession(cacheScope)
+
+    hasActivePreviewSession(scope) &&
+
+    hasAdminGrant(scope)
+
   );
+
 }
 
+
 /* ============================================================
-   Current preview mode
+   SECTION 03 - Resolve Current Access Mode
+
+   The administrator mode is automatically recognized
+   after backend session verification.
+
+   The user value is retained as a restricted fallback
+   for compatibility with existing application components.
    ============================================================ */
 
 export function getPreviewMode(
-  cacheScope: string | null,
-): PreviewMode {
-  if (
-    !canUseAdminPreview(cacheScope) ||
-    selectedScope !== cacheScope
-  ) {
-    return "user";
-  }
 
-  return hasAdminGrant(cacheScope) ? selectedMode : "user";
+  scope: Scope = null,
+
+): PreviewMode {
+
+  return canUseAdminPreview(scope)
+
+    ? "admin"
+
+    : "user";
+
 }
 
+
 /* ============================================================
-   Notify subscribed components
+   SECTION 04 - Subscribe to Session Changes
+
+   Reuse the existing session subscription mechanism
+   for authentication, expiration and session termination.
    ============================================================ */
 
-function notifyListeners(): void {
-  for (const listener of listeners) {
-    listener();
-  }
+export function subscribePreviewMode(
+
+  listener: () => void,
+
+): () => void {
+
+  return subscribePreviewSession(
+    listener,
+  );
+
 }
 
+
 /* ============================================================
-   Change preview mode
+   SECTION 05 - React Authentication Mode Hook
+
+   Automatically refresh dependent components whenever
+   the verified session changes.
+   ============================================================ */
+
+export function usePreviewMode(
+
+  scope: Scope = null,
+
+): PreviewMode {
+
+  return useSyncExternalStore(
+
+    subscribePreviewMode,
+
+    () => getPreviewMode(scope),
+
+    (): PreviewMode => "user",
+
+  );
+
+}
+
+
+/* ============================================================
+   SECTION 06 - Legacy Mode Setter Compatibility
+
+   Retained for existing Header.tsx imports.
+
+   Manual selection cannot create an administrator grant
+   or change authentication privileges.
    ============================================================ */
 
 export function setPreviewMode(
+
   mode: PreviewMode,
-  cacheScope: string | null,
+
+  scope: Scope = null,
+
 ): boolean {
-  if (
-    !import.meta.env.DEV ||
-    !isPreviewEnabled() ||
-    cacheScope === null ||
-    !hasActivePreviewSession(cacheScope)
-  ) {
-    return false;
-  }
 
-  if (
+  return (
+
     mode === "admin" &&
-    !canUseAdminPreview(cacheScope)
-  ) {
-    return false;
-  }
 
-  if (mode !== "admin" && mode !== "user") {
-    return false;
-  }
+    canUseAdminPreview(scope)
 
-  if (
-    selectedMode === mode &&
-    selectedScope === cacheScope
-  ) {
-    return true;
-  }
+  );
 
-  if (
-    mode === "admin" &&
-    !hasAdminGrant(cacheScope)
-  ) {
-    return false;
-  }
-
-  if (mode === "user") {
-    revokePreviewAdmin();
-  }
-
-  selectedMode = mode;
-  selectedScope = cacheScope;
-
-  notifyListeners();
-
-  return true;
 }
 
+
 /* ============================================================
-   Reset preview mode
+   SECTION 07 - Legacy Reset Compatibility
+
+   Authentication state belongs to previewSession.ts.
+
+   Existing application components may continue calling
+   this function during session initialization and cleanup.
+
+   Actual session termination is handled by
+   clearPreviewSession().
    ============================================================ */
 
 export function resetPreviewMode(): void {
 
-  revokePreviewAdmin();
-  selectedMode = "user";
-  selectedScope = null;
+  // No independent preview mode state remains.
 
-  notifyListeners();
 }
+
 
 /* ============================================================
-   React subscription
+   Implementation Notes
+
+   - Backend-verified administrator access.
+   - Automatic administrator mode resolution.
+   - No manual administrator elevation.
+   - No independent preview selection.
+   - No persistent credential storage.
+   - Existing session expiration preserved.
+   - Existing cache scope validation preserved.
+   - Existing application imports supported.
+   - Backend authorization remains authoritative.
    ============================================================ */
-
-function subscribePreviewMode(
-  listener: PreviewModeListener,
-): () => void {
-  listeners.add(listener);
-
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-/* ============================================================
-   React hook
-   ============================================================ */
-
-export function usePreviewMode(
-  cacheScope: string | null,
-): PreviewMode {
-  return useSyncExternalStore(
-    subscribePreviewMode,
-    () => getPreviewMode(cacheScope),
-    (): PreviewMode => "user",
-  );
-}

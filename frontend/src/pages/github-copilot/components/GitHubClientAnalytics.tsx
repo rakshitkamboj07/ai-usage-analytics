@@ -1,3 +1,5 @@
+import { GitHubKpiCard } from "./GitHubKpiCard";
+import { Monitor as KpiIcon0, Activity as KpiIcon1, Clock as KpiIcon2, Cpu as KpiIcon3 } from "lucide-react";
 import {
   useMemo,
   useState,
@@ -1557,6 +1559,37 @@ export default function GitHubClientAnalytics({
 
   return (
     <div className="min-w-0 space-y-5">
+      <section aria-label="Client summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <GitHubKpiCard
+          label="Clients"
+          value={formatCompact(new Set(clients.map(row => row.name)).size)}
+          description="Distinct reported names"
+          icon={KpiIcon0}
+          tone="blue"
+        />
+        <GitHubKpiCard
+          label="Requests"
+          value={formatCompact(sumKpiValues(clients.map(row => row.requests)))}
+          description="Reported client totals"
+          icon={KpiIcon1}
+          tone="teal"
+        />
+        <GitHubKpiCard
+          label="Sessions"
+          value={formatCompact(sumKpiValues(clients.map(row => row.sessions)))}
+          description="Reported client totals"
+          icon={KpiIcon2}
+          tone="purple"
+        />
+        <GitHubKpiCard
+          label="Tokens"
+          value={formatCompact(sumKpiValues(clients.map(row => row.totalTokens)))}
+          description="Reported client totals"
+          icon={KpiIcon3}
+          tone="amber"
+        />
+      </section>
+
       {/* Client Analytics Charts */}
 
       <div
@@ -1584,4 +1617,21 @@ export default function GitHubClientAnalytics({
       />
     </div>
   );
+}
+
+
+function sumKpiValues(
+  values: (number | null)[],
+): number | null {
+
+  const reported = values.filter(
+    (value): value is number => value !== null,
+  );
+
+  return reported.length
+    ? reported.reduce(
+        (sum, value) => sum + value,
+        0,
+      )
+    : null;
 }

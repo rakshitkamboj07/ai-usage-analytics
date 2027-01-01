@@ -1,3 +1,5 @@
+import { GitHubKpiCard } from "./GitHubKpiCard";
+import { Code2 as KpiIcon0, Zap as KpiIcon1, CheckCircle2 as KpiIcon2, Plus as KpiIcon3 } from "lucide-react";
 import {
   useMemo,
   useState,
@@ -2349,6 +2351,37 @@ export default function GitHubLanguageAnalytics({
 
   return (
     <div className="min-w-0 space-y-5">
+      <section aria-label="Language summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <GitHubKpiCard
+          label="Languages"
+          value={formatCompact(new Set(languages.map(row => row.language)).size)}
+          description="Distinct reported names"
+          icon={KpiIcon0}
+          tone="blue"
+        />
+        <GitHubKpiCard
+          label="Generations"
+          value={formatCompact(sumKpiValues(languages.map(row => row.generated)))}
+          description="Reported language totals"
+          icon={KpiIcon1}
+          tone="teal"
+        />
+        <GitHubKpiCard
+          label="Acceptances"
+          value={formatCompact(sumKpiValues(languages.map(row => row.accepted)))}
+          description="Reported language totals"
+          icon={KpiIcon2}
+          tone="purple"
+        />
+        <GitHubKpiCard
+          label="Lines Added"
+          value={formatCompact(sumKpiValues(languages.map(row => row.linesAdded)))}
+          description="Reported language totals"
+          icon={KpiIcon3}
+          tone="amber"
+        />
+      </section>
+
       {/* Language Distribution */}
 
       <LanguageDistribution
@@ -2392,4 +2425,21 @@ export default function GitHubLanguageAnalytics({
       />
     </div>
   );
+}
+
+
+function sumKpiValues(
+  values: (number | null)[],
+): number | null {
+
+  const reported = values.filter(
+    (value): value is number => value !== null,
+  );
+
+  return reported.length
+    ? reported.reduce(
+        (sum, value) => sum + value,
+        0,
+      )
+    : null;
 }
